@@ -1,0 +1,36 @@
+{
+  "name": "mars-online-judge",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.24.0 <23"
+  },
+  "pnpm": {
+    "overrides": {
+      "katex": "0.18.2",
+      "dompurify": "3.5.0"
+    }
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @marsoj/api --filter @marsoj/web dev",
+    "dev:judge-worker": "pnpm --filter @marsoj/judge-worker dev",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r --if-present typecheck && tsc -p tests/e2e",
+    "test": "pnpm --filter @marsoj/api build && pnpm --filter @marsoj/judge-worker build && jest --runInBand",
+    "seed:admin": "pnpm --filter @marsoj/api seed:admin",
+    "test:e2e": "playwright test",
+    "build": "pnpm -r --if-present build",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@marsoj/eslint-config": "workspace:*",
+    "@marsoj/tsconfig": "workspace:*",
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.20.8",
+    "eslint": "10.17.0",
+    "jest": "30.5.2",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@marsoj/judge-worker",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "dev": "pnpm build && node --watch --env-file-if-exists=../../.env dist/main.js",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@marsoj/shared-types": "workspace:*",
+    "bullmq": "6.7.14",
+    "ioredis": "5.10.0",
+    "mongodb": "7.9.0",
+    "mongoose": "9.13.4"
+  },
+  "devDependencies": {
+    "@marsoj/tsconfig": "workspace:*",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}

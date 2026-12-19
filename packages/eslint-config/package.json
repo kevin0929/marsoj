@@ -1,0 +1,17 @@
+{
+  "name": "@marsoj/eslint-config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "dependencies": {
+    "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "16.5.1",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript-eslint": "8.75.0"
+  },
+  "peerDependencies": {
+    "eslint": "^10.17.0",
+    "typescript": "^5.9.3"
+  }
+}
