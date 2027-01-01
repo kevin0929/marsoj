@@ -7,7 +7,7 @@ import { AuditLog, AuditLogSchema } from './audit-log.schema';
 import { AdminAuditController } from './admin-audit.controller';
 import { AdminSystemController } from './admin-system.controller';
 import { Submission, SubmissionSchema } from '../submissions/submission.schema';
-import { JudgeQueueService } from '../judge/judge-queue.service';
+import { JudgeModule } from '../judge/judge.module';
 
 @Module({
   imports: [
@@ -17,12 +17,12 @@ import { JudgeQueueService } from '../judge/judge-queue.service';
       { name: Submission.name, schema: SubmissionSchema },
     ]),
     AuthModule,
+    JudgeModule,
   ],
   controllers: [
     AdminUsersController,
     AdminAuditController,
     AdminSystemController,
   ],
-  providers: [JudgeQueueService],
 })
 export class AdminModule {}

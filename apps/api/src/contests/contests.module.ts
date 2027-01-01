@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
+import { UsersModule } from '../users/users.module';
 import {
+  Problem,
+  ProblemSchema,
   ProblemVersion,
   ProblemVersionSchema,
 } from '../problems/problem.schema';
@@ -27,11 +30,13 @@ import { AuditLog, AuditLogSchema } from '../admin/audit-log.schema';
       { name: Contest.name, schema: ContestSchema },
       { name: ContestParticipant.name, schema: ContestParticipantSchema },
       { name: ContestStandingRecord.name, schema: ContestStandingRecordSchema },
+      { name: Problem.name, schema: ProblemSchema },
       { name: ProblemVersion.name, schema: ProblemVersionSchema },
       { name: Submission.name, schema: SubmissionSchema },
       { name: AuditLog.name, schema: AuditLogSchema },
     ]),
     AuthModule,
+    UsersModule,
   ],
   controllers: [ContestsController, AdminContestsController],
   providers: [ContestsService],

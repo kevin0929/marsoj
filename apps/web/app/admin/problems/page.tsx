@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   API_BASE,
+  authFetch,
   useSession,
 } from '../../../components/auth/session-provider';
 
@@ -43,8 +44,7 @@ export default function AdminProblemsPage() {
       return;
     }
     let active = true;
-    fetch(`${API_BASE}/admin/problems`, {
-      headers: { authorization: `Bearer ${accessToken}` },
+    authFetch(`${API_BASE}/admin/problems`, {
       cache: 'no-store',
     })
       .then(async (response) => {

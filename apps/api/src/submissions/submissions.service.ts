@@ -43,8 +43,8 @@ const COMPLETED_STATUSES: SubmissionStatus[] = [
 
 @Injectable()
 export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
-  private dispatchTimer?: NodeJS.Timeout;
-  private dispatchRunning = false;
+  private recoveryTimer?: NodeJS.Timeout;
+  private recoveryRunning = false;
 
   constructor(
     @InjectModel(Submission.name)
@@ -65,13 +65,13 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    this.dispatchTimer = setInterval(() => void this.dispatchPending(), 5000);
-    this.dispatchTimer.unref();
-    void this.dispatchPending();
+    this.recoveryTimer = setInterval(() => void this.recoverUnfinished(), 5000);
+    this.recoveryTimer.unref();
+    void this.recoverUnfinished();
   }
 
   onModuleDestroy() {
-    if (this.dispatchTimer) clearInterval(this.dispatchTimer);
+    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
   }
 
   async submit(
@@ -160,7 +160,8 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
       resourceId: submission.id,
       attemptId,
     };
-    await this.queue.enqueue(job).catch(() => undefined);
+    // The record is saved, so the response must not wait for Redis.
+    void this.queue.enqueue(job).catch(() => undefined);
     return { id: submission.id, status: Status.Pending, submittedAt };
   }
 
@@ -172,42 +173,81 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
       status?: SubmissionStatus;
       language?: LanguageKey;
       problemCode?: string;
+      contestCode?: string;
     },
   ) {
-    const filter: {
-      userId: Types.ObjectId;
-      status?: SubmissionStatus;
-      languageKey?: LanguageKey;
-      problemId?: Types.ObjectId;
-    } = { userId };
-    if (query.status) filter.status = query.status;
-    if (query.language) filter.languageKey = query.language;
-    if (query.problemCode) {
-      const problem = await this.problems
-        .findOne({ problemCode: query.problemCode.toUpperCase() })
-        .select('_id')
-        .lean();
-      if (!problem)
-        return {
-          items: [],
-          page: query.page,
-          pageSize: query.pageSize,
-          total: 0,
-        };
-      filter.problemId = problem._id;
-    }
+    const history = await this.historyFilter(query);
+    if (!history)
+      return {
+        items: [],
+        page: query.page,
+        pageSize: query.pageSize,
+        total: 0,
+      };
+    const filter = { ...history, userId };
     const [items, total] = await Promise.all([
       this.submissions
         .find(filter)
         .select('-sourceCode -attemptId')
         .populate('problemId', 'problemCode title')
-        .sort({ submittedAt: -1 })
+        .populate('userId', 'username displayName')
+        .sort({ submittedAt: -1, _id: -1 })
         .skip((query.page - 1) * query.pageSize)
         .limit(query.pageSize)
         .lean(),
       this.submissions.countDocuments(filter),
     ]);
     return { items, page: query.page, pageSize: query.pageSize, total };
+  }
+
+  /**
+   * Contest submissions belong to their contest, so a history without a
+   * contest only covers practice unless the caller asks for everything.
+   * Returns null when the problem or contest does not exist.
+   */
+  private async historyFilter(
+    query: {
+      status?: SubmissionStatus;
+      language?: LanguageKey;
+      problemCode?: string;
+      contestCode?: string;
+    },
+    scope: 'practice' | 'all' = 'practice',
+  ) {
+    const [problem, contest] = await Promise.all([
+      query.problemCode
+        ? this.problems
+            .findOne({ problemCode: query.problemCode.toUpperCase() })
+            .select('_id')
+            .lean()
+        : undefined,
+      query.contestCode
+        ? this.contests
+            .findOne({ contestCode: query.contestCode.toUpperCase() })
+            .select('_id')
+            .lean()
+        : undefined,
+    ]);
+    if (problem === null || contest === null) return null;
+    return {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.language ? { languageKey: query.language } : {}),
+      ...(problem ? { problemId: problem._id } : {}),
+      ...(contest
+        ? { contestId: contest._id }
+        : scope === 'practice'
+          ? { contestId: null }
+          : {}),
+    };
+  }
+
+  async solvedProblemIds(userId: Types.ObjectId, problemIds: Types.ObjectId[]) {
+    const ids = await this.submissions.distinct('problemId', {
+      userId,
+      status: Status.Accepted,
+      problemId: { $in: problemIds },
+    });
+    return { problemIds: ids.map(String) };
   }
 
   async rejudge(id: string, actorId: Types.ObjectId) {
@@ -258,7 +298,7 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
       target: id,
       details: { previousAttemptId: previous.attemptId },
     });
-    await this.queue
+    void this.queue
       .enqueue({ type: 'submission', resourceId: id, attemptId })
       .catch(() => undefined);
     return { id, status: Status.Pending, attemptId };
@@ -270,34 +310,24 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
     status?: SubmissionStatus;
     language?: LanguageKey;
     problemCode?: string;
+    contestCode?: string;
+    scope?: 'practice' | 'all';
   }) {
-    const filter: {
-      status?: SubmissionStatus;
-      languageKey?: LanguageKey;
-      problemId?: Types.ObjectId;
-    } = {};
-    if (query.status) filter.status = query.status;
-    if (query.language) filter.languageKey = query.language;
-    if (query.problemCode) {
-      const problem = await this.problems
-        .findOne({ problemCode: query.problemCode.toUpperCase() })
-        .select('_id')
-        .lean();
-      if (!problem)
-        return {
-          items: [],
-          page: query.page,
-          pageSize: query.pageSize,
-          total: 0,
-        };
-      filter.problemId = problem._id;
-    }
+    const filter = await this.historyFilter(query, query.scope);
+    if (!filter)
+      return {
+        items: [],
+        page: query.page,
+        pageSize: query.pageSize,
+        total: 0,
+      };
     const [items, total] = await Promise.all([
       this.submissions
         .find(filter)
         .select('-sourceCode -attemptId -judge0LanguageId')
         .populate('problemId', 'problemCode title')
         .populate('userId', 'username displayName')
+        .populate('contestId', 'contestCode title')
         .sort({ submittedAt: -1, _id: -1 })
         .skip((query.page - 1) * query.pageSize)
         .limit(query.pageSize)
@@ -307,16 +337,45 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
     return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
-  async getOwnedSubmission(id: string, userId: Types.ObjectId) {
+  getOwnedSubmission(id: string, userId: Types.ObjectId) {
+    return this.findSubmission(id, { userId });
+  }
+
+  getSubmission(id: string) {
+    return this.findSubmission(id);
+  }
+
+  private async findSubmission(
+    id: string,
+    scope: { userId?: Types.ObjectId } = {},
+  ) {
     if (!Types.ObjectId.isValid(id))
       throw new NotFoundException('Submission not found.');
     const submission = await this.submissions
-      .findOne({ _id: id, userId })
+      .findOne({ _id: id, ...scope })
       .select('+sourceCode -attemptId')
-      .populate('problemId', 'problemCode title')
+      .populate([
+        { path: 'problemId', select: 'problemCode title' },
+        { path: 'userId', select: 'username displayName' },
+      ])
       .lean();
     if (!submission) throw new NotFoundException('Submission not found.');
-    return submission;
+    if (!submission.contestId) return submission;
+    const contest = await this.contests
+      .findById(submission.contestId)
+      .select('contestCode title problems')
+      .lean();
+    if (!contest) return submission;
+    return {
+      ...submission,
+      contest: {
+        contestCode: contest.contestCode,
+        title: contest.title,
+        label: contest.problems.find((problem) =>
+          problem.problemVersionId.equals(submission.problemVersionId),
+        )?.label,
+      },
+    };
   }
 
   async getOwnedRun(id: string, userId: Types.ObjectId) {
@@ -339,21 +398,17 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
       .select('_id')
       .lean();
     if (!problem) throw new NotFoundException('Problem not found.');
-    const filter = {
-      problemId: problem._id,
-      status: { $in: COMPLETED_STATUSES },
-    };
+    // Counting contest submissions would reveal results while it is running.
+    const practice = { problemId: problem._id, contestId: null };
+    const accepted = { ...practice, status: Status.Accepted };
     const [totalSubmissions, acceptedSubmissions, solvedUserIds] =
       await Promise.all([
-        this.submissions.countDocuments(filter),
         this.submissions.countDocuments({
-          problemId: problem._id,
-          status: Status.Accepted,
+          ...practice,
+          status: { $in: COMPLETED_STATUSES },
         }),
-        this.submissions.distinct('userId', {
-          problemId: problem._id,
-          status: Status.Accepted,
-        }),
+        this.submissions.countDocuments(accepted),
+        this.submissions.distinct('userId', accepted),
       ]);
     return {
       totalSubmissions,
@@ -371,43 +426,59 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async dispatchPending() {
-    if (this.dispatchRunning) return;
-    this.dispatchRunning = true;
+  // MongoDB is the source of truth: every unfinished evaluation must have a live
+  // job. This covers lost enqueues, lost Redis data and a crashed worker.
+  private async recoverUnfinished() {
+    if (this.recoveryRunning) return;
+    this.recoveryRunning = true;
     try {
+      const unfinished = {
+        status: { $in: [Status.Pending, Status.Judging] },
+      };
       const [submissions, runs] = await Promise.all([
         this.submissions
-          .find({ status: Status.Pending })
+          .find(unfinished)
           .sort({ submittedAt: 1 })
           .limit(100)
           .select('_id attemptId')
           .lean(),
         this.runs
-          .find({ status: Status.Pending })
+          .find(unfinished)
           .sort({ createdAt: 1 })
           .limit(100)
           .select('_id attemptId')
           .lean(),
       ]);
-      const jobs: JudgeJobData[] = [
-        ...submissions.map((item) => ({
-          type: 'submission' as const,
+      const recover = async (
+        type: JudgeJobData['type'],
+        item: { _id: Types.ObjectId; attemptId: string },
+      ) => {
+        const state = await this.queue.recover({
+          type,
           resourceId: item._id.toString(),
           attemptId: item.attemptId,
-        })),
-        ...runs.map((item) => ({
-          type: 'run' as const,
-          resourceId: item._id.toString(),
+        });
+        if (state !== 'failed') return;
+        const filter = {
+          _id: item._id,
           attemptId: item.attemptId,
-        })),
-      ];
-      await Promise.all(
-        jobs.map((job) => this.queue.enqueue(job).catch(() => undefined)),
-      );
+          ...unfinished,
+        };
+        const update = {
+          $set: { status: Status.InternalError, judgedAt: new Date() },
+        };
+        if (type === 'submission')
+          await this.submissions.updateOne(filter, update);
+        else await this.runs.updateOne(filter, update);
+      };
+      await Promise.allSettled([
+        ...submissions.map((item) => recover('submission', item)),
+        ...runs.map((item) => recover('run', item)),
+      ]);
     } catch {
-      // Persistent Pending records are retried by the next scan.
+      // Unfinished records are checked again by the next scan.
     } finally {
-      this.dispatchRunning = false;
+      this.recoveryRunning = false;
     }
   }
 }

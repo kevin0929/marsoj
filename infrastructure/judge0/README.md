@@ -14,3 +14,17 @@ limactl shell marsoj-judge0 -- sh -c 'cd "$HOME/marsoj-judge0" && sudo docker co
 ```
 
 容器啟動後以根目錄 `.env` 的 `JUDGE0_API_URL` 與 `JUDGE0_API_KEY` 啟動 Mars Worker。Apple Silicon 上第一次下載與解壓映像耗時較長。可先完成 `docker pull judge0/judge0:1.13.1`，再啟動 Compose 的 server 及 workers，讓兩個容器共用同一份映像。
+
+## 預先編譯的標頭檔
+
+[`Dockerfile`](Dockerfile) 在官方映像上多放一個 `bits/stdc++.h` 的預先編譯檔（約 75 MB），GCC 9.2.0（語言 ID 54）會自動採用，縮短使用該標頭檔的編譯時間。編譯器或編譯參數不同時 GCC 會忽略它並照常編譯。升級 Judge0 或更換 GCC 時須重新建置。
+
+根目錄的 `compose.judge0.yaml` 會自動建置並讓 `judge0-workers` 使用它。`judge0-server` 不執行編譯，維持官方映像即可。
+
+## 正式主機（Intel、Linux）
+
+部署步驟見 [部署文件](../../docs/deployment.md)。
+
+- Judge0 1.13.1 的沙盒需要 cgroup v1。預設使用 cgroup v2 的發行版須加入開機參數 `systemd.unified_cgroup_hierarchy=0` 並重新開機。
+- `judge0.conf` 的 `COUNT` 是同時執行的沙盒數，應依 CPU 核心數設定；`COUNT=1` 時所有提交會排隊。
+- 執行時間與 Apple Silicon 上的模擬環境不同，題目時間限制須在正式主機重新驗證。

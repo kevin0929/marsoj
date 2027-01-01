@@ -100,24 +100,24 @@ export class AuthService {
     return user;
   }
 
-  async authenticateAccess(token: string) {
-    let payload: { sub?: string };
+  async verifyAccessSubject(token: string): Promise<string | null> {
     try {
-      payload = await this.jwt.verifyAsync(token, {
+      const payload = await this.jwt.verifyAsync<{ sub?: string }>(token, {
         secret: this.accessSecret(),
         algorithms: ['HS256'],
         issuer: 'mars-online-judge',
         audience: 'mars-api',
       });
+      return payload.sub ?? null;
     } catch {
-      throw new UnauthorizedException();
+      return null;
     }
-    if (!payload.sub || !Types.ObjectId.isValid(payload.sub))
-      throw new UnauthorizedException();
-    const user = await this.users.findById(payload.sub);
-    if (!user || user.status !== UserStatus.Active)
-      throw new UnauthorizedException();
-    return user;
+  }
+
+  async authenticateAccess(token: string) {
+    const subject = await this.verifyAccessSubject(token);
+    if (!subject) throw new UnauthorizedException();
+    return this.authenticateAccessFromSubject(subject);
   }
 
   async rotate(refreshToken: string) {

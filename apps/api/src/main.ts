@@ -12,7 +12,7 @@ async function bootstrap() {
     openApi: process.env.NODE_ENV !== 'production',
   });
   app.use(cookieParser());
-  await app.listen(port, '127.0.0.1');
+  await app.listen(port, process.env.API_HOST || '127.0.0.1');
 }
 
 void bootstrap().catch((error: unknown) => {

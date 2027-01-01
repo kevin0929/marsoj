@@ -10,9 +10,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -75,6 +77,24 @@ class HistoryQueryDto {
   @IsString()
   @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/)
   declare problemCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/)
+  declare contestCode?: string;
+}
+
+class AdminHistoryQueryDto extends HistoryQueryDto {
+  @IsOptional()
+  @IsIn(['practice', 'all'])
+  declare scope?: 'practice' | 'all';
+}
+
+class SolvedProblemsQueryDto {
+  @IsString()
+  @MaxLength(2499)
+  @Matches(/^[a-fA-F0-9]{24}(,[a-fA-F0-9]{24}){0,99}$/)
+  declare problemIds: string;
 }
 
 @ApiTags('submissions')
@@ -85,6 +105,7 @@ export class SubmissionsController {
   constructor(private readonly submissions: SubmissionsService) {}
 
   @Post()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.ACCEPTED)
   submit(
     @CurrentUser() user: User & { _id: Types.ObjectId },
@@ -104,7 +125,19 @@ export class SubmissionsController {
       status: query.status,
       language: query.language,
       problemCode: query.problemCode,
+      contestCode: query.contestCode,
     });
+  }
+
+  @Get('solved-problems')
+  solvedProblems(
+    @CurrentUser() user: User & { _id: Types.ObjectId },
+    @Query() query: SolvedProblemsQueryDto,
+  ) {
+    return this.submissions.solvedProblemIds(
+      user._id,
+      query.problemIds.split(',').map((id) => new Types.ObjectId(id)),
+    );
   }
 
   @Get(':id')
@@ -125,14 +158,21 @@ export class AdminSubmissionsController {
   constructor(private readonly submissions: SubmissionsService) {}
 
   @Get()
-  history(@Query() query: HistoryQueryDto) {
+  history(@Query() query: AdminHistoryQueryDto) {
     return this.submissions.listAll({
       page: query.page ?? 1,
       pageSize: query.pageSize ?? 20,
       status: query.status,
       language: query.language,
       problemCode: query.problemCode,
+      contestCode: query.contestCode,
+      scope: query.scope,
     });
+  }
+
+  @Get(':id')
+  detail(@Param('id') id: string) {
+    return this.submissions.getSubmission(id);
   }
 
   @Post(':id/rejudge')

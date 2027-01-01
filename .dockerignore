@@ -1,0 +1,12 @@
+# Only what the image build needs. Secrets in .env* must never be sent.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps
+!packages
+**/node_modules
+**/dist
+**/.next*
+**/.env*
+**/*.tsbuildinfo

@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   API_BASE,
+  authFetch,
   useSession,
 } from '../../../components/auth/session-provider';
 
@@ -37,10 +38,9 @@ export default function AdminUsersPage() {
     queryKey: ['admin-users', accessToken, page],
     enabled: Boolean(accessToken && user?.role === 'admin'),
     queryFn: async () => {
-      const response = await fetch(
+      const response = await authFetch(
         `${API_BASE}/admin/users?page=${page}&pageSize=20`,
         {
-          headers: { authorization: `Bearer ${accessToken}` },
           cache: 'no-store',
         },
       );
@@ -52,10 +52,9 @@ export default function AdminUsersPage() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form).entries());
-    const response = await fetch(`${API_BASE}/admin/users`, {
+    const response = await authFetch(`${API_BASE}/admin/users`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${accessToken}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify(data),
@@ -79,12 +78,11 @@ export default function AdminUsersPage() {
     )
       return;
     const status = account.status === 'active' ? 'disabled' : 'active';
-    const response = await fetch(
+    const response = await authFetch(
       `${API_BASE}/admin/users/${account._id}/status`,
       {
         method: 'PATCH',
         headers: {
-          authorization: `Bearer ${accessToken}`,
           'content-type': 'application/json',
         },
         body: JSON.stringify({ status }),
@@ -96,10 +94,9 @@ export default function AdminUsersPage() {
   }
   async function previewCsv() {
     setPreview(null);
-    const response = await fetch(`${API_BASE}/admin/users/import/preview`, {
+    const response = await authFetch(`${API_BASE}/admin/users/import/preview`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${accessToken}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify({ csv: csvText }),
@@ -113,10 +110,9 @@ export default function AdminUsersPage() {
   }
   async function importCsv() {
     if (!preview || !window.confirm(`匯入 ${preview.total} 筆帳號？`)) return;
-    const response = await fetch(`${API_BASE}/admin/users/import`, {
+    const response = await authFetch(`${API_BASE}/admin/users/import`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${accessToken}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify({ csv: csvText }),

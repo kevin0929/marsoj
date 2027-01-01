@@ -1,4 +1,19 @@
+# Local development: publishes the data services on loopback. The app containers
+# only start with the "app" profile, so they do not clash with `pnpm dev`.
 services:
+  proxy:
+    profiles: [app]
+    ports: !override
+      - '127.0.0.1:3000:3000'
+  web:
+    profiles: [app]
+  api:
+    profiles: [app]
+  judge-worker:
+    profiles: [app]
+    environment:
+      # Judge0 listens on the loopback address of the host.
+      JUDGE0_API_URL: http://host.docker.internal:2358
   mongo:
     ports:
       - '127.0.0.1:${MONGO_PORT:-27017}:27017'

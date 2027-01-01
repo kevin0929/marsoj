@@ -10,12 +10,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { CurrentUser } from './current-user.decorator';
 import { AccessTokenGuard } from './access-token.guard';
 import { AuthService } from './auth.service';
+import { getWebOrigins } from '../config/web-origins';
+import { loginTracker } from '../config/request-throttler.guard';
 import { User } from '../users/user.schema';
 
 class LoginDto {
@@ -36,7 +39,8 @@ const COOKIE_PATH = '/api/v1/auth';
 function cookieOptions(maxAge: number) {
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    // Browsers drop secure cookies on a plain http:// site.
+    secure: getWebOrigins().every((origin) => origin.startsWith('https://')),
     sameSite: 'strict' as const,
     path: COOKIE_PATH,
     maxAge,
@@ -49,6 +53,9 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('login')
+  @Throttle({
+    default: { limit: 10, ttl: 60_000, getTracker: loginTracker },
+  })
   @HttpCode(200)
   async login(
     @Body() body: LoginDto,

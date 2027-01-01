@@ -46,8 +46,20 @@ test('uses submission time, wrong attempt penalty, and shared ranks', () => {
     { userId: 'carol', rank: 1, solved: 1, penaltyMinutes: 51 },
   ]);
   expect(standings[0].problems).toEqual([
-    { problemVersionId: 'A', wrongAttempts: 1, acceptedAtMinute: 31 },
-    { problemVersionId: 'B', wrongAttempts: 1, acceptedAtMinute: null },
+    {
+      problemVersionId: 'A',
+      wrongAttempts: 1,
+      pendingAttempts: 0,
+      acceptedAtMinute: 31,
+      firstSolve: true,
+    },
+    {
+      problemVersionId: 'B',
+      wrongAttempts: 1,
+      pendingAttempts: 0,
+      acceptedAtMinute: null,
+      firstSolve: false,
+    },
   ]);
 });
 
@@ -76,7 +88,13 @@ test('ignores practice, non-participants and submissions outside time window', (
       solved: 0,
       penaltyMinutes: 0,
       problems: [
-        { problemVersionId: 'A', wrongAttempts: 0, acceptedAtMinute: null },
+        {
+          problemVersionId: 'A',
+          wrongAttempts: 0,
+          pendingAttempts: 1,
+          acceptedAtMinute: null,
+          firstSolve: false,
+        },
       ],
     },
   ]);
@@ -125,4 +143,38 @@ test('uses the configured wrong-answer penalty', () => {
     ],
   });
   expect(standing.penaltyMinutes).toBe(15);
+});
+
+test('marks one first solve per problem and pending work only while unsolved', () => {
+  const standings = calculateIcpcStandings({
+    contestId: 'contest-1',
+    startAt,
+    endAt,
+    participantIds: ['alice', 'bob'],
+    problemVersionIds: ['A', 'B'],
+    submissions: [
+      entry('1', 'alice', 'A', 'accepted', at(5, 30)),
+      entry('2', 'bob', 'A', 'accepted', at(5, 10)),
+      entry('3', 'alice', 'B', 'pending', at(6)),
+      entry('4', 'alice', 'B', 'judging', at(7)),
+      entry('5', 'bob', 'B', 'pending', at(6)),
+      entry('6', 'bob', 'B', 'accepted', at(8)),
+    ],
+  });
+  const cells = Object.fromEntries(
+    standings.map(({ userId, problems }) => [
+      userId,
+      problems.map((item) => [item.firstSolve, item.pendingAttempts]),
+    ]),
+  );
+  expect(cells).toEqual({
+    alice: [
+      [false, 0],
+      [false, 2],
+    ],
+    bob: [
+      [true, 0],
+      [true, 0],
+    ],
+  });
 });

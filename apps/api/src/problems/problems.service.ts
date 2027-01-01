@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { findJudgeLimitViolation } from '@marsoj/validation';
 import {
   ConflictException,
   Injectable,
@@ -32,6 +33,8 @@ export interface ProblemInput {
   checkerType?: CheckerType;
 }
 
+const summaryFields =
+  'problemCode title tags difficulty timeLimitMs memoryLimitKiB status updatedAt';
 const publicFields =
   'problemCode title description inputDescription outputDescription constraints samples notes tags difficulty timeLimitMs memoryLimitKiB allowedLanguages checkerType status currentVersionId createdAt updatedAt';
 
@@ -67,7 +70,7 @@ export class ProblemsService {
     const [items, total] = await Promise.all([
       this.problems
         .find(filter)
-        .select(publicFields)
+        .select(summaryFields)
         .sort({ problemCode: 1 })
         .skip((query.page - 1) * query.pageSize)
         .limit(query.pageSize)
@@ -95,7 +98,7 @@ export class ProblemsService {
   async listAdmin() {
     return this.problems
       .find()
-      .select(`${publicFields} +draftContent`)
+      .select(summaryFields)
       .sort({ updatedAt: -1 })
       .lean();
   }
@@ -214,6 +217,8 @@ export class ProblemsService {
         `發布前請填寫：${missingSections.map(([label]) => label).join('、')}。`,
       );
     }
+    const violation = findJudgeLimitViolation(normalized);
+    if (violation) throw new ConflictException(violation);
     const snapshot = {
       ...normalized,
       createdBy: problem.createdBy,

@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   API_BASE,
+  authFetch,
   useSession,
 } from '../../../../../components/auth/session-provider';
 import { MarkdownContent } from '../../../../../components/markdown-content';
@@ -30,15 +31,16 @@ export default function ContestProblemPage() {
   const { id, label } = useParams<{ id: string; label: string }>();
   const { accessToken } = useSession();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [opened, setOpened] = useState(false);
+  const searchParams = useSearchParams();
+  const openEditor = searchParams.get('editor') === '1';
+  const [opened, setOpened] = useState(openEditor);
   const query = useQuery({
     queryKey: ['contest-problems', id, accessToken],
     enabled: Boolean(accessToken),
     queryFn: async () => {
-      const response = await fetch(
+      const response = await authFetch(
         `${API_BASE}/contests/${encodeURIComponent(id)}/problems`,
         {
-          headers: { authorization: `Bearer ${accessToken}` },
           cache: 'no-store',
         },
       );
@@ -47,6 +49,11 @@ export default function ContestProblemPage() {
     },
   });
   const problem = query.data?.find((item) => item.label === label);
+  const ready = Boolean(problem);
+  useEffect(() => {
+    if (ready && openEditor && !dialogRef.current?.open)
+      dialogRef.current?.showModal();
+  }, [ready, openEditor]);
   return (
     <main className="mx-auto max-w-[90rem] px-4 py-6 md:px-8">
       <Link
@@ -144,6 +151,7 @@ export default function ContestProblemPage() {
                   contestCode={id}
                   problemCode={problem.problemCode}
                   allowedLanguages={problem.allowedLanguages}
+                  initialLanguage={searchParams.get('language') ?? undefined}
                   embedded
                 />
               )}

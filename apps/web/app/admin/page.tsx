@@ -4,7 +4,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { API_BASE, useSession } from '../../components/auth/session-provider';
+import {
+  API_BASE,
+  authFetch,
+  useSession,
+} from '../../components/auth/session-provider';
 
 export default function AdminPage() {
   const router = useRouter();
@@ -17,15 +21,11 @@ export default function AdminPage() {
     queryKey: ['admin-overview', accessToken],
     enabled: Boolean(accessToken && user?.role === 'admin'),
     queryFn: async () => {
-      const headers = { authorization: `Bearer ${accessToken}` };
       const [users, problems, contests, system] = await Promise.all([
-        fetch(`${API_BASE}/admin/users`, { headers, cache: 'no-store' }),
-        fetch(`${API_BASE}/admin/problems`, { headers, cache: 'no-store' }),
-        fetch(`${API_BASE}/admin/contests`, { headers, cache: 'no-store' }),
-        fetch(`${API_BASE}/admin/system/overview`, {
-          headers,
-          cache: 'no-store',
-        }),
+        authFetch(`${API_BASE}/admin/users`, { cache: 'no-store' }),
+        authFetch(`${API_BASE}/admin/problems`, { cache: 'no-store' }),
+        authFetch(`${API_BASE}/admin/contests`, { cache: 'no-store' }),
+        authFetch(`${API_BASE}/admin/system/overview`, { cache: 'no-store' }),
       ]);
       if (![users, problems, contests, system].every((response) => response.ok))
         throw new Error('無法載入後台資料。');
@@ -60,7 +60,7 @@ export default function AdminPage() {
           {[
             ['帳號', query.data.users, '/admin'],
             ['題目', query.data.problems, '/admin/problems'],
-            ['競賽', query.data.contests, '/admin'],
+            ['競賽', query.data.contests, '/admin/contests'],
             [
               '等待評測',
               query.data.system.pendingSubmissions,

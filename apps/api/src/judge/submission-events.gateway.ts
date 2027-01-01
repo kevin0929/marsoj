@@ -13,10 +13,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Contest, ContestParticipant } from '../contests/contest.schema';
 import { getRedisConnectionOptions } from './redis-connection';
+import { getWebOrigins } from '../config/web-origins';
 
 @WebSocketGateway({
   cors: {
-    origin: process.env.WEB_ORIGIN ?? 'http://127.0.0.1:3000',
+    origin: getWebOrigins(),
     credentials: true,
   },
 })

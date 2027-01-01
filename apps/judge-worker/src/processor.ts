@@ -9,6 +9,7 @@ import {
   JudgeConfigurationError,
   type Judge0Result,
 } from './judge0.adapter';
+import { ProgramRunner } from './program-runner';
 
 interface ResourceRow {
   _id: ObjectId;
@@ -40,7 +41,15 @@ interface ProblemVersionRow {
   };
 }
 
+interface TestcaseFiles {
+  stdin: Buffer;
+  expected: Buffer;
+}
+
 const RUN_OUTPUT_LIMIT_BYTES = 65_536;
+// Judge0 caps both the extracted files and the collected output.
+const BATCH_INPUT_LIMIT_BYTES = 4 * 1024 * 1024;
+const BATCH_OUTPUT_LIMIT_BYTES = 1024 * 1024;
 
 export class JudgeProcessor {
   private readonly adapter = new Judge0Adapter();
@@ -62,6 +71,7 @@ export class JudgeProcessor {
   private readonly versions: Collection<ProblemVersionRow>;
 
   constructor(connection: Connection) {
+    this.publisher.on('error', logConnectionError);
     const db = connection.db;
     if (!db) throw new Error('MongoDB is not connected.');
     this.submissions = db.collection<ResourceRow>('submissions');
@@ -132,38 +142,76 @@ export class JudgeProcessor {
     let maxTime = 0;
     let maxMemory = 0;
 
-    for (let index = 0; index < cases.length; index += 1) {
-      const testcase = cases[index]!;
-      const [stdin, expected] = await Promise.all([
-        this.getObject(testcase.inputKey),
-        this.getObject(testcase.outputKey),
-      ]);
-      const result = await this.adapter.execute({
+    const runner = new ProgramRunner(
+      this.adapter,
+      {
         sourceCode: row.sourceCode,
-        stdin,
         languageId: row.judge0LanguageId,
         timeLimitMs: version.snapshot.timeLimitMs,
         memoryLimitKiB: version.snapshot.memoryLimitKiB,
-      });
-      const status =
-        result.status === 'accepted'
-          ? compareOutput(version.snapshot.checkerType, result.stdout, expected)
-            ? 'accepted'
-            : 'wrong_answer'
-          : result.status;
+      },
+      cases.length,
+    );
+    const judge = (result: Judge0Result, expected: Buffer): SubmissionStatus =>
+      result.status !== 'accepted'
+        ? result.status
+        : compareOutput(version.snapshot.checkerType, result.stdout, expected)
+          ? 'accepted'
+          : 'wrong_answer';
+    const loaded = new Map<number, TestcaseFiles>();
+    const load = async (index: number) => {
+      const files =
+        loaded.get(index) ?? (await this.getTestcase(cases[index]!));
+      loaded.set(index, files);
+      return files;
+    };
+    const batched = new Map<number, Judge0Result>();
+    let runAlone = -1;
+
+    for (let index = 0; index < cases.length; index += 1) {
+      const testcase = cases[index]!;
+      while (
+        !batched.has(index) &&
+        index !== runAlone &&
+        runner.batchSize > 1
+      ) {
+        const stdins = await collectBatch(
+          load,
+          index,
+          Math.min(cases.length, index + runner.batchSize),
+        );
+        if (stdins.length < 2) break;
+        const { results, runAloneOffset } = await runner.runBatch(stdins);
+        results.forEach((result, offset) =>
+          batched.set(index + offset, result),
+        );
+        if (runAloneOffset !== undefined) runAlone = index + runAloneOffset;
+      }
+      const { stdin, expected } = await load(index);
+      loaded.delete(index);
+      let result = batched.get(index);
+      batched.delete(index);
+      // A shared sandbox only ever confirms a pass.
+      if (!result || judge(result, expected) !== 'accepted')
+        result = await runner.runOne(stdin);
+      const status = judge(result, expected);
       maxTime = Math.max(maxTime, result.executionTimeMs ?? 0);
       maxMemory = Math.max(maxMemory, result.memoryUsageKiB ?? 0);
       testcaseResults.push(safeTestcaseResult(testcase.number, status, result));
-      await collection.updateOne(
-        { _id: row._id, attemptId: job.attemptId, status: 'judging' },
-        {
-          $set: {
-            testcaseResults,
-            executionTimeMs: maxTime,
-            memoryUsageKiB: maxMemory,
+      if (!batched.has(index + 1) || status !== 'accepted') {
+        const progress = await collection.updateOne(
+          { _id: row._id, attemptId: job.attemptId, status: 'judging' },
+          {
+            $set: {
+              testcaseResults,
+              executionTimeMs: maxTime,
+              memoryUsageKiB: maxMemory,
+            },
           },
-        },
-      );
+        );
+        // Another run already finished or replaced this attempt.
+        if (!progress.matchedCount) return;
+      }
       if (status !== 'accepted') {
         finalStatus = status;
         for (const remaining of cases.slice(index + 1)) {
@@ -175,7 +223,7 @@ export class JudgeProcessor {
         break;
       }
     }
-    await collection.updateOne(
+    const finished = await collection.updateOne(
       { _id: row._id, attemptId: job.attemptId, status: 'judging' },
       {
         $set: {
@@ -188,7 +236,7 @@ export class JudgeProcessor {
         },
       },
     );
-    await this.notify(job, row, finalStatus);
+    if (finished.matchedCount) await this.notify(job, row, finalStatus);
   }
 
   private async run(
@@ -237,7 +285,7 @@ export class JudgeProcessor {
     row: ResourceRow,
     job: JudgeJobData,
   ) {
-    await collection.updateOne(
+    const finished = await collection.updateOne(
       {
         _id: row._id,
         attemptId: job.attemptId,
@@ -251,7 +299,18 @@ export class JudgeProcessor {
         },
       },
     );
-    await this.notify(job, row, 'internal_error');
+    if (finished.matchedCount) await this.notify(job, row, 'internal_error');
+  }
+
+  private async getTestcase(testcase: {
+    inputKey: string;
+    outputKey: string;
+  }): Promise<TestcaseFiles> {
+    const [stdin, expected] = await Promise.all([
+      this.getObject(testcase.inputKey),
+      this.getObject(testcase.outputKey),
+    ]);
+    return { stdin, expected };
   }
 
   private async getObject(key: string) {
@@ -288,6 +347,32 @@ export class JudgeProcessor {
       .publish('mars:submission.updated', JSON.stringify(event))
       .catch(() => undefined);
   }
+}
+
+async function collectBatch(
+  load: (index: number) => Promise<TestcaseFiles>,
+  start: number,
+  end: number,
+) {
+  const stdins: Buffer[] = [];
+  let inputBytes = 0;
+  let outputBytes = 0;
+  for (let index = start; index < end; index += 1) {
+    const { stdin, expected } = await load(index);
+    inputBytes += stdin.length;
+    outputBytes += expected.length;
+    if (
+      inputBytes > BATCH_INPUT_LIMIT_BYTES ||
+      outputBytes > BATCH_OUTPUT_LIMIT_BYTES
+    )
+      break;
+    stdins.push(stdin);
+  }
+  return stdins;
+}
+
+function logConnectionError(error: Error) {
+  process.stderr.write(`Redis publisher error: ${error.name}\n`);
 }
 
 function safeTestcaseResult(

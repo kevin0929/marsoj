@@ -2,12 +2,14 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags, OmitType, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -75,14 +77,15 @@ class CreateContestDto {
   @IsDate()
   declare endAt: Date;
 
+  @IsOptional()
   @IsEnum(ContestVisibility)
-  declare visibility: ContestVisibility;
+  declare visibility?: ContestVisibility;
 
   @IsArray()
   @ArrayMaxSize(26)
   @ArrayUnique()
-  @IsString({ each: true })
-  declare problemVersionIds: string[];
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/, { each: true })
+  declare problemCodes: string[];
 
   @IsOptional()
   @IsArray()
@@ -102,6 +105,10 @@ class CreateContestDto {
   @Max(120)
   declare penaltyMinutes?: number;
 }
+
+class UpdateContestDto extends PartialType(
+  OmitType(CreateContestDto, ['contestCode'] as const),
+) {}
 
 @ApiTags('contests')
 @Controller('contests')
@@ -131,6 +138,16 @@ export class ContestsController {
     @CurrentUser() user: User & { _id: Types.ObjectId },
   ) {
     return this.contests.problemsForParticipant(id, user._id);
+  }
+
+  @Get(':id/participation')
+  @ApiBearerAuth()
+  @UseGuards(AccessTokenGuard)
+  participation(
+    @Param('id') id: string,
+    @CurrentUser() user: User & { _id: Types.ObjectId },
+  ) {
+    return this.contests.participation(id, user._id);
   }
 
   @Post(':id/join')
@@ -175,6 +192,36 @@ export class AdminContestsController {
       actorId: user._id,
       action: 'contest.create',
       target: result.id,
+    });
+    return result;
+  }
+
+  @Patch(':id')
+  async update(
+    @Param('id') id: string,
+    @CurrentUser() user: User & { _id: Types.ObjectId },
+    @Body() body: UpdateContestDto,
+  ) {
+    const result = await this.contests.update(id, body);
+    await this.audit.create({
+      actorId: user._id,
+      action: 'contest.update',
+      target: id,
+    });
+    return result;
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  async cancel(
+    @Param('id') id: string,
+    @CurrentUser() user: User & { _id: Types.ObjectId },
+  ) {
+    const result = await this.contests.cancel(id);
+    await this.audit.create({
+      actorId: user._id,
+      action: 'contest.cancel',
+      target: id,
     });
     return result;
   }
