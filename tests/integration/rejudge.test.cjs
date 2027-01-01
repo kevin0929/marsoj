@@ -125,4 +125,8 @@ test('submission detail scopes lookup to the authenticated user', async () => {
   ).rejects.toThrow('Submission not found.');
   expect(findOne).toHaveBeenCalledWith({ _id: String(submissionId), userId });
   expect(select).toHaveBeenCalledWith('+sourceCode -attemptId');
+  await expect(service.getSubmission(String(submissionId))).rejects.toThrow(
+    'Submission not found.',
+  );
+  expect(findOne).toHaveBeenLastCalledWith({ _id: String(submissionId) });
 });

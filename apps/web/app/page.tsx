@@ -4,18 +4,10 @@ import { apiGet } from '../lib/api';
 export default async function HomePage() {
   const problems = await apiGet<{
     items: Array<{ problemCode: string; title: string; difficulty: string }>;
-  }>('/problems?page=1&pageSize=3');
+  }>('/problems?page=1&pageSize=3').catch(() => null);
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 md:px-8">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <h1>Mars Online Judge</h1>
-        <Link
-          href="/problems"
-          className="inline-flex h-9 items-center rounded-md bg-[var(--mars-action)] px-4 text-sm font-semibold text-[var(--mars-text-primary)] transition hover:brightness-95"
-        >
-          瀏覽題目
-        </Link>
-      </div>
+      <h1 className="mb-6">Mars Online Judge</h1>
       <section className="grid gap-4 md:grid-cols-2" aria-label="快速導覽">
         <Link
           href="/problems"
@@ -30,15 +22,15 @@ export default async function HomePage() {
           </span>
         </Link>
         <Link
-          href="/submissions"
+          href="/contests"
           className="group rounded-lg border border-[var(--mars-border)] bg-white p-5 transition hover:border-[var(--mars-primary)] hover:shadow-sm md:p-6"
         >
           <span className="mb-4 grid size-9 place-items-center rounded-lg bg-[var(--mars-surface)] text-[var(--mars-primary)]">
-            <NavCodeIcon />
+            <TrophyIcon />
           </span>
-          <h2 className="text-xl">提交紀錄</h2>
+          <h2 className="text-xl">競賽</h2>
           <span className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-[var(--mars-primary)]">
-            查看紀錄 <span aria-hidden="true">→</span>
+            查看競賽 <span aria-hidden="true">→</span>
           </span>
         </Link>
       </section>
@@ -83,7 +75,7 @@ function NavBookIcon() {
   );
 }
 
-function NavCodeIcon() {
+function TrophyIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -94,7 +86,7 @@ function NavCodeIcon() {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-11-2 14" />
+      <path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v1a4 4 0 0 0 4 4m10-5h4v1a4 4 0 0 1-4 4m-5 4v4m-4 3h8m-6 0v-3h4v3" />
     </svg>
   );
 }

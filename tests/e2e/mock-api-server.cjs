@@ -58,6 +58,7 @@ const problems = [
   },
 ];
 let nextProblemId = 4;
+const adminContests = [];
 const demoSession = {
   accessToken: 'e2e-admin-token',
   user: {
@@ -193,6 +194,7 @@ const server = http.createServer((request, response) => {
     contestCode: 'DEMO-2026',
     title: '演算法練習賽',
     description: '練習競賽流程與排行榜。',
+    rules: '禁止共用程式碼。',
     startAt: new Date(Date.now() - 3_600_000).toISOString(),
     endAt: new Date(Date.now() + 3_600_000).toISOString(),
     status: 'running',
@@ -220,6 +222,8 @@ const server = http.createServer((request, response) => {
           {
             rank: 1,
             userId: 'student001',
+            username: 'student001',
+            displayName: 'student001',
             solved: 2,
             penaltyMinutes: 48,
             problems: [
@@ -227,17 +231,23 @@ const server = http.createServer((request, response) => {
                 problemVersionId: 'demo-v1',
                 wrongAttempts: 0,
                 acceptedAtMinute: 12,
+                firstSolve: true,
+                pendingAttempts: 0,
               },
               {
                 problemVersionId: 'demo-v2',
                 wrongAttempts: 1,
                 acceptedAtMinute: 16,
+                firstSolve: true,
+                pendingAttempts: 0,
               },
             ],
           },
           {
             rank: 2,
             userId: 'student002',
+            username: 'student002',
+            displayName: 'student002',
             solved: 1,
             penaltyMinutes: 34,
             problems: [
@@ -245,11 +255,15 @@ const server = http.createServer((request, response) => {
                 problemVersionId: 'demo-v1',
                 wrongAttempts: 0,
                 acceptedAtMinute: 34,
+                firstSolve: false,
+                pendingAttempts: 0,
               },
               {
                 problemVersionId: 'demo-v2',
                 wrongAttempts: 2,
                 acceptedAtMinute: null,
+                firstSolve: false,
+                pendingAttempts: 1,
               },
             ],
           },
@@ -268,6 +282,10 @@ const server = http.createServer((request, response) => {
         { ...problems[1], label: 'B' },
       ]),
     );
+    return;
+  }
+  if (request.url === '/api/v1/contests/DEMO-2026/participation') {
+    response.end(JSON.stringify({ joined: true }));
     return;
   }
   if (
@@ -330,13 +348,54 @@ const server = http.createServer((request, response) => {
     );
     return;
   }
-  if (request.url === '/api/v1/admin/contests' && request.method === 'GET') {
-    response.end(
-      JSON.stringify({
-        items: [{ contestCode: 'DEMO-2026', title: '演算法練習賽' }],
-        total: 1,
-      }),
+  const adminContest =
+    /^\/api\/v1\/admin\/contests(?:\/([A-Z0-9_-]+)(?:\/(publish|cancel))?)?(?:\?.*)?$/.exec(
+      request.url ?? '',
     );
+  if (adminContest) {
+    const [, code, action] = adminContest;
+    const existing = adminContests.find((item) => item.contestCode === code);
+    if (code && !existing) {
+      response.statusCode = 404;
+      response.end(JSON.stringify({ message: '找不到競賽。' }));
+      return;
+    }
+    if (request.method === 'GET') {
+      response.end(
+        JSON.stringify(
+          existing ?? {
+            items: adminContests.map((item) => ({
+              ...item,
+              problemCount: item.problems.length,
+            })),
+            total: adminContests.length,
+          },
+        ),
+      );
+      return;
+    }
+    if (action) {
+      existing.status = action === 'publish' ? 'upcoming' : 'cancelled';
+      response.end(JSON.stringify({ status: existing.status }));
+      return;
+    }
+    let body = '';
+    request.on('data', (chunk) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      const { problemCodes, ...input } = JSON.parse(body);
+      const contest = existing ?? { status: 'draft', participantCount: 0 };
+      Object.assign(contest, input);
+      if (problemCodes)
+        contest.problems = problemCodes.map((problemCode) => ({
+          problemCode,
+          title: problems.find((item) => item.problemCode === problemCode)
+            ?.title,
+        }));
+      if (!existing) adminContests.push(contest);
+      response.end(JSON.stringify({ contestCode: contest.contestCode }));
+    });
     return;
   }
   if (
@@ -410,7 +469,9 @@ const server = http.createServer((request, response) => {
         (!params.get('problemCode') ||
           item.problemId.problemCode ===
             params.get('problemCode')?.toUpperCase()) &&
-        (!params.get('status') || item.status === params.get('status')),
+        (!params.get('status') || item.status === params.get('status')) &&
+        (!params.get('language') ||
+          item.languageKey === params.get('language')),
     );
     response.end(
       JSON.stringify({
@@ -425,6 +486,25 @@ const server = http.createServer((request, response) => {
         pageSize,
         total: filtered.length,
       }),
+    );
+    return;
+  }
+  const adminSubmission =
+    /^\/api\/v1\/admin\/submissions\/(demo-sub-\d+)$/.exec(request.url ?? '');
+  if (adminSubmission && request.method === 'GET') {
+    const submission = demoSubmissions.find(
+      (item) => item._id === adminSubmission[1],
+    );
+    response.statusCode = submission ? 200 : 404;
+    response.end(
+      JSON.stringify(
+        submission
+          ? {
+              ...submission,
+              userId: { username: 'student001', displayName: 'Student 001' },
+            }
+          : { message: 'Submission not found.' },
+      ),
     );
     return;
   }
@@ -528,6 +608,32 @@ const server = http.createServer((request, response) => {
   }
   if (request.url === '/api/v1/languages' && request.method === 'GET') {
     response.end(JSON.stringify(demoLanguages));
+    return;
+  }
+  if (
+    request.url?.startsWith('/api/v1/submissions/solved-problems?') &&
+    request.method === 'GET'
+  ) {
+    const ids = new Set(
+      new URL(request.url, 'http://127.0.0.1').searchParams
+        .get('problemIds')
+        ?.split(',') ?? [],
+    );
+    response.end(
+      JSON.stringify({
+        problemIds: problems
+          .filter(
+            (problem) =>
+              ids.has(problem._id) &&
+              demoSubmissions.some(
+                (submission) =>
+                  submission.problemId.problemCode === problem.problemCode &&
+                  submission.status === 'accepted',
+              ),
+          )
+          .map((problem) => problem._id),
+      }),
+    );
     return;
   }
   if (
@@ -666,7 +772,7 @@ const server = http.createServer((request, response) => {
         problemCode: 'MATH-1',
         title: '公式測試',
         description:
-          '$x^2$\n\n<img src=x onerror=alert(1)>\n\n[危險連結](javascript:alert(1))',
+          '$x^2$\n\n<img src=x onerror=alert(1)>\n\n[危險連結](javascript:alert(1))\n\n![舊圖片](http://127.0.0.1:3001/api/v1/assets/legacy)',
         inputDescription: '輸入 x',
         outputDescription: '輸出 x²',
         constraints: '1 ≤ x ≤ 10',

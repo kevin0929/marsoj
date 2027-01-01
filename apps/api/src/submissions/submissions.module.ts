@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
-import { JudgeQueueService } from '../judge/judge-queue.service';
+import { JudgeModule } from '../judge/judge.module';
 import { SubmissionEventsGateway } from '../judge/submission-events.gateway';
 import { LanguagesModule } from '../languages/languages.module';
 import { Language, LanguageSchema } from '../languages/language.schema';
@@ -51,6 +51,7 @@ import {
       { name: AuditLog.name, schema: AuditLogSchema },
     ]),
     AuthModule,
+    JudgeModule,
     LanguagesModule,
     ProblemsModule,
   ],
@@ -60,6 +61,6 @@ import {
     ProblemStatisticsController,
     AdminSubmissionsController,
   ],
-  providers: [SubmissionsService, JudgeQueueService, SubmissionEventsGateway],
+  providers: [SubmissionsService, SubmissionEventsGateway],
 })
 export class SubmissionsModule {}

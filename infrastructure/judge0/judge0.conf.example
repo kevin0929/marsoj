@@ -1,0 +1,15 @@
+REDIS_HOST=judge0-redis
+REDIS_PASSWORD=
+POSTGRES_HOST=judge0-db
+POSTGRES_USER=judge0
+POSTGRES_DB=judge0
+POSTGRES_PASSWORD=
+# Must equal JUDGE0_API_KEY in the root .env.
+AUTHN_TOKEN=
+ALLOW_ENABLE_NETWORK=false
+ENABLE_NETWORK=false
+# Must not be lower than JUDGE0_MAX_* in the root .env.
+MAX_CPU_TIME_LIMIT=30
+MAX_WALL_TIME_LIMIT=60
+# Sandboxes running at the same time. Keep it below the number of CPU cores.
+COUNT=2

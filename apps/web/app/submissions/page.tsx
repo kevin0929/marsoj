@@ -3,16 +3,23 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { API_BASE, useSession } from '../../components/auth/session-provider';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  API_BASE,
+  authFetch,
+  useSession,
+} from '../../components/auth/session-provider';
+import {
+  submissionStatusLabels,
+  submissionStatusTone,
+} from '../../lib/submission-status';
 
 interface SubmissionSummary {
   _id: string;
   status: string;
-  languageKey: string;
-  languageVersion: string;
   submittedAt: string;
-  problemId: { problemCode: string; title: string };
+  userId: { username: string } | null;
+  problemId: { problemCode: string; title: string } | null;
 }
 
 interface SubmissionPage {
@@ -22,18 +29,7 @@ interface SubmissionPage {
   total: number;
 }
 
-const labels: Record<string, string> = {
-  pending: '等待評測',
-  judging: '評測中',
-  accepted: 'Accepted',
-  wrong_answer: 'Wrong Answer',
-  time_limit_exceeded: 'Time Limit Exceeded',
-  memory_limit_exceeded: 'Memory Limit Exceeded',
-  runtime_error: 'Runtime Error',
-  compilation_error: 'Compilation Error',
-  output_limit_exceeded: 'Output Limit Exceeded',
-  internal_error: '評測系統錯誤',
-};
+const PAGE_SIZE = 15;
 
 export default function SubmissionHistoryPage() {
   const router = useRouter();
@@ -55,22 +51,31 @@ export default function SubmissionHistoryPage() {
     });
     setPage(1);
   }
+  const isAdmin = user?.role === 'admin';
   const query = useQuery({
-    queryKey: ['submissions', accessToken, page, filters],
+    queryKey: ['submissions', accessToken, isAdmin, page, filters],
     enabled: Boolean(accessToken),
-    refetchInterval: 3000,
+    refetchInterval: (result) =>
+      result.state.data?.items.some(
+        (item) => item.status === 'pending' || item.status === 'judging',
+      )
+        ? 3000
+        : 15_000,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const search = new URLSearchParams({
         page: String(page),
-        pageSize: '20',
+        pageSize: String(PAGE_SIZE),
       });
       if (filters.problemCode) search.set('problemCode', filters.problemCode);
       if (filters.status) search.set('status', filters.status);
       if (filters.language) search.set('language', filters.language);
-      const response = await fetch(`${API_BASE}/submissions?${search}`, {
-        headers: { authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
-      });
+      const response = await authFetch(
+        `${API_BASE}${isAdmin ? '/admin/submissions' : '/submissions'}?${search}`,
+        {
+          cache: 'no-store',
+        },
+      );
       if (!response.ok) throw new Error('無法載入提交紀錄。');
       return (await response.json()) as SubmissionPage;
     },
@@ -78,6 +83,8 @@ export default function SubmissionHistoryPage() {
   useEffect(() => {
     if (!loading && (!accessToken || !user)) router.replace('/login');
   }, [loading, accessToken, user, router]);
+
+  const pageCount = Math.ceil((query.data?.total ?? 0) / PAGE_SIZE);
 
   if (loading || !accessToken)
     return (
@@ -118,7 +125,7 @@ export default function SubmissionHistoryPage() {
             className="h-9 w-full rounded-md border border-[var(--mars-border)] px-2"
           >
             <option value="">所有結果</option>
-            {Object.entries(labels).map(([value, label]) => (
+            {Object.entries(submissionStatusLabels).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -155,10 +162,11 @@ export default function SubmissionHistoryPage() {
           <table className="w-full min-w-[48rem] text-left text-sm">
             <thead className="bg-[var(--mars-surface)] text-xs font-bold uppercase tracking-wide">
               <tr>
-                <th className="px-4 py-2.5">結果</th>
+                <th className="px-4 py-2.5">提交 ID</th>
+                <th className="px-4 py-2.5">使用者 ID</th>
                 <th className="px-4 py-2.5">題目</th>
-                <th className="px-4 py-2.5">語言</th>
                 <th className="px-4 py-2.5">提交時間</th>
+                <th className="px-4 py-2.5">結果</th>
               </tr>
             </thead>
             <tbody>
@@ -167,27 +175,41 @@ export default function SubmissionHistoryPage() {
                   key={submission._id}
                   className="border-t border-[var(--mars-border)] transition hover:bg-[#f8fafc]"
                 >
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5 font-mono">
                     <Link
                       href={`/submissions/${submission._id}`}
-                      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusTone(submission.status)}`}
+                      title={submission._id}
+                      className="text-[var(--mars-primary)] hover:underline"
                     >
-                      {labels[submission.status] ?? submission.status}
+                      #{submission._id.slice(-8)}
                     </Link>
                   </td>
                   <td className="px-4 py-2.5">
-                    <Link
-                      href={`/problems/${submission.problemId.problemCode}`}
-                    >
-                      {submission.problemId.problemCode} ·{' '}
-                      {submission.problemId.title}
-                    </Link>
+                    {submission.userId?.username ?? '—'}
                   </td>
                   <td className="px-4 py-2.5">
-                    {submission.languageKey} {submission.languageVersion}
+                    {submission.problemId ? (
+                      <Link
+                        href={`/problems/${encodeURIComponent(submission.problemId.problemCode)}`}
+                        className="text-[var(--mars-primary)] hover:underline"
+                      >
+                        {submission.problemId.problemCode}-
+                        {submission.problemId.title}
+                      </Link>
+                    ) : (
+                      '—'
+                    )}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5 whitespace-nowrap">
                     {new Date(submission.submittedAt).toLocaleString('zh-TW')}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <span
+                      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${submissionStatusTone(submission.status)}`}
+                    >
+                      {submissionStatusLabels[submission.status] ??
+                        submission.status}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -209,7 +231,7 @@ export default function SubmissionHistoryPage() {
           </Link>
         </div>
       )}
-      {query.data && query.data.total > 20 && (
+      {query.data && query.data.total > PAGE_SIZE && (
         <nav
           aria-label="提交分頁"
           className="mt-4 flex items-center justify-end gap-3 text-sm"
@@ -221,9 +243,11 @@ export default function SubmissionHistoryPage() {
           >
             上一頁
           </button>
-          <span>第 {page} 頁</span>
+          <span>
+            第 {page} / {pageCount} 頁
+          </span>
           <button
-            disabled={page * 20 >= query.data.total}
+            disabled={page >= pageCount}
             onClick={() => setPage((value) => value + 1)}
             className="h-9 rounded-md border border-[var(--mars-border)] px-3 disabled:opacity-50"
           >
@@ -233,14 +257,4 @@ export default function SubmissionHistoryPage() {
       )}
     </main>
   );
-}
-
-function statusTone(status: string) {
-  if (status === 'accepted') return 'bg-green-100 text-green-800';
-  if (status === 'pending' || status === 'judging')
-    return 'bg-blue-100 text-blue-800';
-  if (status === 'time_limit_exceeded' || status === 'memory_limit_exceeded')
-    return 'bg-amber-100 text-amber-900';
-  if (status === 'internal_error') return 'bg-gray-200 text-gray-800';
-  return 'bg-red-100 text-red-800';
 }

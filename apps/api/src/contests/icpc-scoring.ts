@@ -12,7 +12,11 @@ export interface RankedSubmission {
 export interface ProblemStanding {
   problemVersionId: string;
   wrongAttempts: number;
+  /** Submissions still being judged; always 0 once the problem is solved. */
+  pendingAttempts: number;
   acceptedAtMinute: number | null;
+  /** The first accepted submission for this problem in the contest. */
+  firstSolve: boolean;
 }
 
 export interface ContestStanding {
@@ -52,7 +56,9 @@ export function calculateIcpcStandings(input: {
       problems: input.problemVersionIds.map((problemVersionId) => ({
         problemVersionId,
         wrongAttempts: 0,
+        pendingAttempts: 0,
         acceptedAtMinute: null,
+        firstSolve: false,
       })),
     });
   }
@@ -72,6 +78,7 @@ export function calculateIcpcStandings(input: {
         left.id.localeCompare(right.id),
     );
 
+  const solvedProblems = new Set<string>();
   for (const submission of ordered) {
     const standing = standings.get(submission.userId)!;
     const problem = standing.problems.find(
@@ -80,11 +87,19 @@ export function calculateIcpcStandings(input: {
     if (problem.acceptedAtMinute !== null) continue;
     if (penaltyStatuses.has(submission.status)) {
       problem.wrongAttempts += 1;
+    } else if (
+      submission.status === 'pending' ||
+      submission.status === 'judging'
+    ) {
+      problem.pendingAttempts += 1;
     } else if (submission.status === 'accepted') {
       const acceptedAtMinute = Math.floor(
         (submission.submittedAt.getTime() - input.startAt.getTime()) / 60_000,
       );
       problem.acceptedAtMinute = acceptedAtMinute;
+      problem.pendingAttempts = 0;
+      problem.firstSolve = !solvedProblems.has(problem.problemVersionId);
+      solvedProblems.add(problem.problemVersionId);
       standing.solved += 1;
       standing.penaltyMinutes +=
         acceptedAtMinute +

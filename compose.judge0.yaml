@@ -1,0 +1,59 @@
+# Judge0 on the same Linux host. Needs x86-64 and cgroup v1; see
+# infrastructure/judge0/README.md. Its containers are privileged.
+services:
+  judge-worker:
+    environment:
+      JUDGE0_API_URL: http://judge0-server:2358
+    networks: [judge0]
+    depends_on:
+      judge0-server:
+        condition: service_started
+
+  judge0-server:
+    image: judge0/judge0:1.13.1
+    volumes: ['./infrastructure/judge0/judge0.conf:/judge0.conf:ro']
+    privileged: true
+    restart: unless-stopped
+    networks: [judge0]
+    depends_on: &judge0-data
+      judge0-db:
+        condition: service_healthy
+      judge0-redis:
+        condition: service_started
+
+  judge0-workers:
+    build:
+      context: ./infrastructure/judge0
+    image: marsoj/judge0:1.13.1
+    command: [./scripts/workers]
+    volumes: ['./infrastructure/judge0/judge0.conf:/judge0.conf:ro']
+    privileged: true
+    restart: unless-stopped
+    networks: [judge0]
+    depends_on: *judge0-data
+
+  judge0-db:
+    image: postgres:16.2
+    env_file: ./infrastructure/judge0/judge0.conf
+    volumes: ['judge0-data:/var/lib/postgresql/data']
+    restart: unless-stopped
+    networks: [judge0]
+    healthcheck:
+      test: [CMD, pg_isready, -U, judge0]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  judge0-redis:
+    image: redis:7.2.4
+    env_file: ./infrastructure/judge0/judge0.conf
+    command: [sh, -c, 'exec redis-server --requirepass "$$REDIS_PASSWORD"']
+    restart: unless-stopped
+    networks: [judge0]
+
+networks:
+  judge0:
+    internal: true
+
+volumes:
+  judge0-data:

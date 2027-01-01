@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   API_BASE,
+  authFetch,
   useSession,
 } from '../../../components/auth/session-provider';
 
@@ -28,10 +29,9 @@ export default function AuditLogsPage() {
     queryKey: ['audit-logs', accessToken, page],
     enabled: Boolean(accessToken && user?.role === 'admin'),
     queryFn: async () => {
-      const response = await fetch(
+      const response = await authFetch(
         `${API_BASE}/admin/audit-logs?page=${page}&pageSize=20`,
         {
-          headers: { authorization: `Bearer ${accessToken}` },
           cache: 'no-store',
         },
       );

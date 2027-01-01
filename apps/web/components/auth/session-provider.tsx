@@ -6,74 +6,57 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:3001/api/v1';
-
-export interface AuthUser {
-  id: string;
-  username: string;
-  displayName: string;
-  role: 'user' | 'admin';
-}
+import {
+  API_BASE,
+  API_ORIGIN,
+  authFetch,
+  getAccessToken,
+  onSessionChange,
+  refreshSession,
+  setSession,
+  type AuthSession,
+  type AuthUser,
+} from '../../lib/session-client';
 
 interface AuthContextValue {
+  /** Identifies the sign-in. Send requests with authFetch, not this token. */
   accessToken: string | null;
   user: AuthUser | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  refresh: () => Promise<void>;
-}
-
-interface AuthSession {
-  accessToken: string;
-  user: AuthUser;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient());
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [session, setVisibleSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
-  const pendingRefresh = useRef<Promise<AuthSession | null> | null>(null);
 
-  const requestRefresh = useCallback(() => {
-    if (pendingRefresh.current) return pendingRefresh.current;
-
-    const request = fetch(`${API_BASE}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    })
-      .then(async (response) =>
-        response.ok ? ((await response.json()) as AuthSession) : null,
-      )
+  useEffect(() => {
+    let active = true;
+    // Renewing the token of the same user must not re-render the pages: they
+    // would reload their data and drop unsaved edits.
+    const unsubscribe = onSessionChange((next) =>
+      setVisibleSession((previous) =>
+        previous && next && previous.user.id === next.user.id ? previous : next,
+      ),
+    );
+    void refreshSession()
+      .catch(() => undefined)
       .finally(() => {
-        pendingRefresh.current = null;
+        if (active) setLoading(false);
       });
-    pendingRefresh.current = request;
-    return request;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
-
-  const refresh = useCallback(async () => {
-    try {
-      const session = await requestRefresh();
-      setAccessToken(session?.accessToken ?? null);
-      setUser(session?.user ?? null);
-    } catch {
-      setAccessToken(null);
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [requestRefresh]);
 
   const login = useCallback(async (username: string, password: string) => {
     const response = await fetch(`${API_BASE}/auth/login`, {
@@ -82,13 +65,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username, password }),
     });
-    if (!response.ok) throw new Error('帳號或密碼錯誤，請重新輸入。');
-    const session = (await response.json()) as {
-      accessToken: string;
-      user: AuthUser;
-    };
-    setAccessToken(session.accessToken);
-    setUser(session.user);
+    if (response.status === 401)
+      throw new Error('帳號或密碼錯誤，請重新輸入。');
+    if (response.status === 429)
+      throw new Error('登入次數過多，請一分鐘後再試。');
+    if (!response.ok) throw new Error('目前無法登入，請稍後再試。');
+    setSession((await response.json()) as AuthSession);
   }, []);
 
   const logout = useCallback(async () => {
@@ -98,35 +80,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         credentials: 'include',
       });
     } finally {
-      setAccessToken(null);
-      setUser(null);
+      setSession(null);
+      queryClient.clear();
     }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    void requestRefresh()
-      .then((session) => {
-        if (!active) return;
-        setAccessToken(session?.accessToken ?? null);
-        setUser(session?.user ?? null);
-      })
-      .catch(() => {
-        if (!active) return;
-        setAccessToken(null);
-        setUser(null);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [requestRefresh]);
+  }, [queryClient]);
 
   const value = useMemo(
-    () => ({ accessToken, user, loading, login, logout, refresh }),
-    [accessToken, user, loading, login, logout, refresh],
+    () => ({
+      accessToken: session?.accessToken ?? null,
+      user: session?.user ?? null,
+      loading,
+      login,
+      logout,
+    }),
+    [session, loading, login, logout],
   );
   return (
     <QueryClientProvider client={queryClient}>
@@ -142,4 +109,4 @@ export function useSession() {
   return context;
 }
 
-export { API_BASE };
+export { API_BASE, API_ORIGIN, authFetch, getAccessToken };

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   API_BASE,
+  authFetch,
   useSession,
 } from '../../../components/auth/session-provider';
 
@@ -27,10 +28,9 @@ export default function AdminLanguagesPage() {
   const request = useCallback(
     async (path: string, init?: RequestInit) => {
       if (!accessToken) throw new Error('請先登入。');
-      const response = await fetch(`${API_BASE}${path}`, {
+      const response = await authFetch(`${API_BASE}${path}`, {
         ...init,
         headers: {
-          authorization: `Bearer ${accessToken}`,
           ...(init?.body ? { 'content-type': 'application/json' } : {}),
           ...init?.headers,
         },

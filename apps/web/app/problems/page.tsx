@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { apiGet } from '../../lib/api';
+import { ProblemList } from '../../components/problems/problem-list';
 
 interface ProblemSummary {
   _id: string;
@@ -27,9 +28,27 @@ export default async function ProblemsPage({
     const value = params[key];
     if (typeof value === 'string' && value) query.set(key, value);
   }
-  const result = await apiGet<ProblemPage>(
-    `/problems${query.size ? `?${query.toString()}` : ''}`,
+  const requestedPage =
+    typeof params.page === 'string' && /^[1-9]\d*$/.test(params.page)
+      ? Number(params.page)
+      : 1;
+  query.set(
+    'page',
+    String(Number.isSafeInteger(requestedPage) ? requestedPage : 1),
   );
+  const result = await apiGet<ProblemPage>(`/problems?${query.toString()}`);
+  const currentPage = result?.page ?? 1;
+  const pageCount = Math.ceil((result?.total ?? 0) / (result?.pageSize ?? 20));
+  const pageHref = (page: number) => {
+    const nextQuery = new URLSearchParams(query);
+    nextQuery.set('page', String(page));
+    return `/problems?${nextQuery.toString()}`;
+  };
+  const visiblePages = Array.from(
+    new Set([1, currentPage - 1, currentPage, currentPage + 1, pageCount]),
+  )
+    .filter((page) => page >= 1 && page <= pageCount)
+    .sort((a, b) => a - b);
   return (
     <main className="mx-auto max-w-[90rem] px-4 py-6 md:px-8">
       <div className="mb-5 flex items-end justify-between gap-4">
@@ -87,34 +106,17 @@ export default async function ProblemsPage({
       </form>
       {result?.items.length ? (
         <div className="overflow-hidden rounded-xl border border-[var(--mars-border)] bg-white">
-          <div className="hidden grid-cols-[7rem_minmax(12rem,1fr)_9rem_15rem] gap-4 bg-[var(--mars-surface)] px-4 py-2 text-sm font-bold uppercase tracking-wide md:grid">
+          <div className="hidden grid-cols-[1rem_5rem_minmax(0,1fr)_minmax(0,1fr)_5rem_8rem] gap-3 bg-[var(--mars-surface)] px-4 py-2 text-sm font-bold uppercase tracking-wide md:grid">
+            <span>
+              <span className="sr-only">完成狀態</span>
+            </span>
             <span>題號</span>
             <span>名稱</span>
+            <span>標籤</span>
             <span>難度</span>
             <span>限制</span>
           </div>
-          <ul>
-            {result.items.map((problem) => (
-              <li key={problem._id}>
-                <Link
-                  href={`/problems/${encodeURIComponent(problem.problemCode)}`}
-                  className="grid gap-2 border-b border-[var(--mars-border)] px-4 py-3 transition last:border-b-0 hover:bg-[#f8fafc] md:grid-cols-[7rem_minmax(12rem,1fr)_9rem_15rem] md:items-center md:gap-4"
-                >
-                  <span className="font-mono text-sm text-[var(--mars-text-secondary)]">
-                    {problem.problemCode}
-                  </span>
-                  <span className="font-semibold">{problem.title}</span>
-                  <span className="text-sm capitalize">
-                    {problem.difficulty}
-                  </span>
-                  <span className="text-sm text-[var(--mars-text-secondary)]">
-                    {problem.timeLimitMs} ms ·{' '}
-                    {Math.ceil(problem.memoryLimitKiB / 1024)} MiB
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <ProblemList items={result.items} />
         </div>
       ) : (
         <div className="rounded-xl border border-[var(--mars-border)] bg-white px-6 py-12 text-center">
@@ -128,6 +130,62 @@ export default async function ProblemsPage({
             清除篩選
           </Link>
         </div>
+      )}
+      {pageCount > 1 && (
+        <nav
+          aria-label="題目分頁"
+          className="mt-5 flex max-w-full items-center justify-start gap-2 overflow-x-auto text-sm sm:justify-center"
+        >
+          {currentPage > 1 ? (
+            <Link
+              href={pageHref(currentPage - 1)}
+              className="rounded-lg border border-[var(--mars-border)] px-3 py-2 hover:bg-[var(--mars-surface)]"
+            >
+              上一頁
+            </Link>
+          ) : (
+            <span className="rounded-lg border border-[var(--mars-border)] px-3 py-2 opacity-50">
+              上一頁
+            </span>
+          )}
+          <div className="flex items-center gap-1">
+            {visiblePages.map((page, index) => (
+              <span key={page} className="flex items-center gap-1">
+                {index > 0 && page - visiblePages[index - 1] > 1 && (
+                  <span aria-hidden="true" className="px-1">
+                    …
+                  </span>
+                )}
+                <Link
+                  href={pageHref(page)}
+                  aria-label={`第 ${page} 頁`}
+                  aria-current={page === currentPage ? 'page' : undefined}
+                  className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border px-2 ${page === currentPage ? 'border-[var(--mars-primary)] bg-[var(--mars-primary)] text-white' : 'border-[var(--mars-border)] hover:bg-[var(--mars-surface)]'}`}
+                >
+                  {page}
+                </Link>
+              </span>
+            ))}
+          </div>
+          <span
+            aria-live="polite"
+            className="hidden whitespace-nowrap sm:inline"
+          >
+            第 {currentPage} / {pageCount} 頁
+          </span>
+          {currentPage < pageCount ? (
+            <Link
+              href={pageHref(currentPage + 1)}
+              className="rounded-lg border border-[var(--mars-border)] px-3 py-2 hover:bg-[var(--mars-surface)]"
+            >
+              下一頁
+            </Link>
+          ) : (
+            <span className="rounded-lg border border-[var(--mars-border)] px-3 py-2 opacity-50">
+              下一頁
+            </span>
+          )}
+        </nav>
       )}
     </main>
   );

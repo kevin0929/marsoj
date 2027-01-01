@@ -99,6 +99,7 @@ export class Submission {
 
 export const SubmissionSchema = SchemaFactory.createForClass(Submission);
 SubmissionSchema.index({ userId: 1, submittedAt: -1 });
+SubmissionSchema.index({ userId: 1, status: 1, problemId: 1 });
 SubmissionSchema.index({ problemId: 1, status: 1, submittedAt: -1 });
 SubmissionSchema.index({ contestId: 1, submittedAt: 1, _id: 1 });
 SubmissionSchema.index({ status: 1, submittedAt: 1 });

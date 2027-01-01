@@ -17,6 +17,18 @@
   --mars-danger: #c62828;
   --mars-warning: #a16207;
   --mars-info: #2563eb;
+  --mars-score-first: #0b7a55;
+  --mars-score-solved: #c8f1e1;
+  --mars-score-solved-text: #07573c;
+  --mars-score-wrong: #fcecec;
+  --mars-score-wrong-text: #b3261e;
+  --mars-score-pending: #e6effd;
+  --mars-score-pending-text: #1d4ed8;
+  --mars-score-own: #f0faf6;
+  --mars-score-idle: #a3abb5;
+  --mars-score-gold: #f4cf5d;
+  --mars-score-silver: #d3dae2;
+  --mars-score-bronze: #e5b189;
 }
 
 :root[data-theme='light'] {

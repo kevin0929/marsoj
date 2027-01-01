@@ -1,3 +1,14 @@
+import { findJudgeLimitViolation, getJudgeLimits } from '@marsoj/validation';
+import {
+  batchInputName,
+  createBatchScript,
+  parseBatchOutput,
+} from './batch-script';
+import { createZip } from './zip';
+
+const MULTI_FILE_LANGUAGE_ID = 89;
+const ELF_MAGIC = Buffer.from('\x7fELF', 'latin1');
+
 export interface Judge0Result {
   stdout: Buffer;
   stderr: Buffer;
@@ -32,6 +43,31 @@ export interface JudgeRequest {
   languageId: number;
   timeLimitMs: number;
   memoryLimitKiB: number;
+  program?: CompiledProgram;
+}
+
+export interface CompiledProgram {
+  binary: Buffer;
+  runCommand: string;
+}
+
+export interface BatchRequest extends Omit<JudgeRequest, 'stdin'> {
+  stdins: Buffer[];
+}
+
+export interface BatchResult {
+  compileFailure?: Judge0Result;
+  casesWithinLimit: number;
+  /** Time used by all finished cases, as measured inside the sandbox. */
+  finishedMs: number;
+  /** Leading cases that ran cleanly. Missing when the batch was stopped. */
+  results?: Judge0Result[];
+}
+
+interface Judge0Language {
+  source_file?: string | null;
+  compile_cmd?: string | null;
+  run_cmd?: string | null;
 }
 
 export class Judge0Adapter {
@@ -49,76 +85,168 @@ export class Judge0Adapter {
     1000,
     600_000,
   );
-  private readonly maxCpuSeconds = readNumber(
-    'JUDGE0_MAX_CPU_TIME_SECONDS',
-    15,
-    0.1,
-    3600,
-  );
-  private readonly maxWallSeconds = readNumber(
-    'JUDGE0_MAX_WALL_TIME_SECONDS',
-    20,
-    1,
-    7200,
-  );
-  private readonly maxMemoryKiB = readNumber(
-    'JUDGE0_MAX_MEMORY_KIB',
-    256_000,
-    1,
-    2_097_152,
-  );
-  private readonly maxProcesses = readNumber(
-    'JUDGE0_MAX_PROCESSES',
-    60,
-    1,
-    120,
-  );
-  private readonly maxFileSizeKiB = readNumber(
-    'JUDGE0_MAX_FILE_SIZE_KIB',
-    1024,
-    1,
-    4096,
-  );
+  private readonly limits = getJudgeLimits();
+  private readonly languages = new Map<number, Judge0Language>();
 
   async execute(request: JudgeRequest): Promise<Judge0Result> {
+    return this.runSubmission({
+      ...(request.program
+        ? {
+            language_id: MULTI_FILE_LANGUAGE_ID,
+            additional_files: createZip({
+              'a.out': request.program.binary,
+              run: request.program.runCommand,
+            }).toString('base64'),
+          }
+        : {
+            language_id: request.languageId,
+            source_code: Buffer.from(request.sourceCode, 'utf8').toString(
+              'base64',
+            ),
+          }),
+      ...this.sandboxLimits(request),
+      stdin: request.stdin.toString('base64'),
+      cpu_extra_time: 0.5,
+    });
+  }
+
+  /** Returns null when this language or this Judge0 cannot run a batch. */
+  async executeBatch(request: BatchRequest): Promise<BatchResult | null> {
+    const limits = this.sandboxLimits(request);
+    const { program } = request;
+    try {
+      const language = await this.getLanguage(request.languageId);
+      if (!language.source_file || !language.run_cmd) return null;
+      const result = await this.runSubmission({
+        ...limits,
+        language_id: MULTI_FILE_LANGUAGE_ID,
+        cpu_extra_time: 0,
+        additional_files: createZip({
+          ...(program
+            ? { 'a.out': program.binary }
+            : {
+                [language.source_file]: request.sourceCode,
+                ...(language.compile_cmd
+                  ? { compile: compileScript(language.compile_cmd) }
+                  : {}),
+              }),
+          ...Object.fromEntries(
+            request.stdins.map((stdin, index) => [
+              batchInputName(index),
+              stdin,
+            ]),
+          ),
+          run: createBatchScript(
+            program?.runCommand ?? language.run_cmd,
+            request.stdins.length,
+          ),
+        }).toString('base64'),
+      });
+      if (result.status === 'compilation_error')
+        return { casesWithinLimit: 0, finishedMs: 0, compileFailure: result };
+
+      const output = parseBatchOutput(result.stdout);
+      if (!output) return null;
+      // Only Judge0's own measurement proves the cases met the time limit. The
+      // script's timings can be forged, so they only size the next batch.
+      if (result.status === 'accepted' && output.outputs)
+        return {
+          casesWithinLimit: output.outputs.length,
+          finishedMs: output.timesMs.reduce((sum, time) => sum + time, 0),
+          results: output.outputs.map((stdout, index) => ({
+            ...result,
+            stdout,
+            executionTimeMs: output.timesMs[index],
+          })),
+        };
+      let finishedMs = 0;
+      const casesWithinLimit = output.timesMs.filter((time) => {
+        finishedMs += time;
+        return finishedMs <= request.timeLimitMs * 0.8;
+      }).length;
+      return { casesWithinLimit, finishedMs };
+    } catch (error) {
+      if (error instanceof JudgeConfigurationError) return null;
+      throw error;
+    }
+  }
+
+  private sandboxLimits(request: {
+    timeLimitMs: number;
+    memoryLimitKiB: number;
+  }) {
     if (!this.baseUrl)
       throw new JudgeConfigurationError('JUDGE0_API_URL is required.');
+    const violation = findJudgeLimitViolation(request, this.limits);
+    if (violation) throw new JudgeConfigurationError(violation);
     const cpuSeconds = request.timeLimitMs / 1000;
-    const wallSeconds = Math.min(
-      this.maxWallSeconds,
-      Math.max(cpuSeconds, 5, cpuSeconds * 3),
-    );
-    if (
-      cpuSeconds > this.maxCpuSeconds ||
-      wallSeconds > this.maxWallSeconds ||
-      request.memoryLimitKiB > this.maxMemoryKiB
-    ) {
-      throw new JudgeConfigurationError(
-        'Problem resource limits exceed the configured Judge0 limits.',
-      );
-    }
+    return {
+      cpu_time_limit: cpuSeconds,
+      wall_time_limit: Math.min(
+        this.limits.maxWallSeconds,
+        Math.max(5, cpuSeconds * 3),
+      ),
+      memory_limit: request.memoryLimitKiB,
+      stack_limit: Math.min(request.memoryLimitKiB, 64_000),
+      max_processes_and_or_threads: this.limits.maxProcesses,
+      max_file_size: this.limits.maxFileSizeKiB,
+      enable_per_process_and_thread_memory_limit: true,
+      enable_network: false,
+    };
+  }
 
+  /**
+   * Compiles once so testcases can share the binary. It has its own sandbox
+   * because Judge0 would count the compiler's memory as the program's. Returns null when the source must be judged the ordinary way.
+   */
+  async compile(
+    sourceCode: string,
+    languageId: number,
+  ): Promise<CompiledProgram | Judge0Result | null> {
+    try {
+      const language = await this.getLanguage(languageId);
+      if (
+        !language.compile_cmd ||
+        !language.source_file ||
+        !language.run_cmd ||
+        !isBinaryLanguage(language)
+      )
+        return null;
+      const result = await this.runSubmission({
+        language_id: MULTI_FILE_LANGUAGE_ID,
+        additional_files: createZip({
+          [language.source_file]: sourceCode,
+          compile: compileScript(language.compile_cmd),
+          run: 'base64 -w0 a.out\n',
+        }).toString('base64'),
+        max_file_size: this.limits.maxFileSizeKiB,
+        enable_network: false,
+      });
+      if (result.status === 'compilation_error') return result;
+      const binary = Buffer.from(result.stdout.toString('latin1'), 'base64');
+      if (result.status !== 'accepted' || !isElf(binary)) return null;
+      return { binary, runCommand: `chmod +x a.out\n${language.run_cmd}\n` };
+    } catch (error) {
+      // This Judge0 does not offer multi-file programs.
+      if (error instanceof JudgeConfigurationError) return null;
+      throw error;
+    }
+  }
+
+  private async getLanguage(id: number) {
+    const known = this.languages.get(id);
+    if (known) return known;
+    const language = await this.request<Judge0Language>(`/languages/${id}`);
+    this.languages.set(id, language);
+    return language;
+  }
+
+  private async runSubmission(
+    body: Record<string, unknown>,
+  ): Promise<Judge0Result> {
     const created = await this.request<Judge0WireResult>(
       '/submissions/?base64_encoded=true&wait=false',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          source_code: Buffer.from(request.sourceCode, 'utf8').toString(
-            'base64',
-          ),
-          language_id: request.languageId,
-          stdin: request.stdin.toString('base64'),
-          cpu_time_limit: cpuSeconds,
-          cpu_extra_time: 0.5,
-          wall_time_limit: wallSeconds,
-          memory_limit: request.memoryLimitKiB,
-          stack_limit: Math.min(request.memoryLimitKiB, 64_000),
-          max_processes_and_or_threads: this.maxProcesses,
-          max_file_size: this.maxFileSizeKiB,
-          enable_per_process_and_thread_memory_limit: true,
-          enable_network: false,
-        }),
-      },
+      { method: 'POST', body: JSON.stringify(body) },
     );
     if (!created.token)
       throw new JudgeTransientError(
@@ -204,6 +332,18 @@ export function mapJudge0Status(status: {
   )
     return 'runtime_error';
   return 'internal_error';
+}
+
+function isBinaryLanguage(language: Judge0Language) {
+  return Boolean(language.compile_cmd && language.run_cmd?.endsWith('./a.out'));
+}
+
+function isElf(binary: Buffer) {
+  return binary.subarray(0, 4).equals(ELF_MAGIC);
+}
+
+function compileScript(command: string) {
+  return `${command.replace('%s', '')}\n`;
 }
 
 function decodeBase64(value?: string | null) {

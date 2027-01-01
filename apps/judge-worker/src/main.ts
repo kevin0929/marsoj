@@ -26,6 +26,10 @@ async function bootstrap() {
       stalledInterval: 30_000,
     },
   );
+  // Without a listener, a connection error would end the process.
+  worker.on('error', (error) => {
+    process.stderr.write(`Judge queue error: ${error.name}\n`);
+  });
   worker.on('failed', (job, error) => {
     if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
     void processor.failAfterRetries(job.data).catch(() => undefined);

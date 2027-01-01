@@ -4,8 +4,14 @@ import Editor from '@monaco-editor/react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
-import { useEffect, useMemo, useState } from 'react';
-import { API_BASE, useSession } from '../auth/session-provider';
+import { useEffect, useState } from 'react';
+import {
+  API_BASE,
+  API_ORIGIN,
+  authFetch,
+  getAccessToken,
+  useSession,
+} from '../auth/session-provider';
 
 interface Language {
   key: string;
@@ -79,7 +85,6 @@ export function CodeWorkbench({
   const [saved, setSaved] = useState(true);
   const [fontSize, setFontSize] = useState(14);
   const [error, setError] = useState('');
-  const apiOrigin = useMemo(() => API_BASE.replace(/\/api\/v1\/?$/, ''), []);
 
   const languages = useQuery({
     queryKey: ['languages', accessToken],
@@ -154,10 +159,12 @@ export function CodeWorkbench({
     queryKey: ['submissions', submissionId, user?.id],
     enabled: Boolean(accessToken && submissionId),
     queryFn: async () => {
-      const response = await fetch(`${API_BASE}/submissions/${submissionId}`, {
-        headers: { authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
-      });
+      const response = await authFetch(
+        `${API_BASE}/submissions/${submissionId}`,
+        {
+          cache: 'no-store',
+        },
+      );
       if (!response.ok) throw new Error('無法載入評測結果。');
       return (await response.json()) as JudgeResult;
     },
@@ -170,7 +177,9 @@ export function CodeWorkbench({
 
   useEffect(() => {
     if (!accessToken || !submissionId) return;
-    const socket: Socket = io(apiOrigin, { auth: { token: accessToken } });
+    const socket: Socket = io(API_ORIGIN || undefined, {
+      auth: (send) => send({ token: getAccessToken() }),
+    });
     socket.on('submission.updated', (event: { submissionId: string }) => {
       if (event.submissionId === submissionId) {
         void queryClient.invalidateQueries({
@@ -181,7 +190,7 @@ export function CodeWorkbench({
     return () => {
       socket.disconnect();
     };
-  }, [accessToken, apiOrigin, queryClient, submissionId]);
+  }, [accessToken, queryClient, submissionId]);
 
   async function submit() {
     if (!accessToken) {
@@ -191,11 +200,10 @@ export function CodeWorkbench({
     setError('');
     setSubmitting(true);
     try {
-      const response = await fetch(`${API_BASE}/submissions`, {
+      const response = await authFetch(`${API_BASE}/submissions`, {
         method: 'POST',
         credentials: 'include',
         headers: {
-          authorization: `Bearer ${accessToken}`,
           'content-type': 'application/json',
         },
         body: JSON.stringify({
@@ -337,7 +345,11 @@ export function CodeWorkbench({
               {submitting ? '提交中…' : '正式提交'}
             </button>
             <Link
-              href="/submissions"
+              href={
+                contestCode
+                  ? `/contests/${encodeURIComponent(contestCode)}#submissions`
+                  : '/submissions'
+              }
               className="flex h-9 items-center rounded-md px-3 text-sm text-[var(--mars-primary)]"
             >
               查看提交紀錄

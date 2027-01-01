@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   API_BASE,
+  authFetch,
   useSession,
 } from '../../../components/auth/session-provider';
 
@@ -25,6 +26,8 @@ interface SubmissionDetail {
     executionTimeMs?: number;
     memoryUsageKiB?: number;
   }>;
+  userId: { _id?: string; username: string } | null;
+  contest?: { contestCode: string; title: string; label?: string };
   problemId: { problemCode: string; title: string };
 }
 
@@ -47,8 +50,9 @@ export default function SubmissionDetailPage() {
   const id = params.id;
   const router = useRouter();
   const { accessToken, user, loading } = useSession();
+  const isAdmin = user?.role === 'admin';
   const query = useQuery({
-    queryKey: ['submissions', id],
+    queryKey: ['submissions', id, isAdmin],
     enabled: Boolean(accessToken && id),
     refetchInterval: (result) =>
       result.state.data?.status === 'pending' ||
@@ -56,10 +60,12 @@ export default function SubmissionDetailPage() {
         ? 1500
         : false,
     queryFn: async () => {
-      const response = await fetch(`${API_BASE}/submissions/${id}`, {
-        headers: { authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
-      });
+      const response = await authFetch(
+        `${API_BASE}${isAdmin ? '/admin/submissions' : '/submissions'}/${id}`,
+        {
+          cache: 'no-store',
+        },
+      );
       if (!response.ok)
         throw new Error(
           response.status === 404
@@ -92,12 +98,20 @@ export default function SubmissionDetailPage() {
       </main>
     );
   const submission = query.data;
+  const contestPath =
+    submission.contest &&
+    `/contests/${encodeURIComponent(submission.contest.contestCode)}`;
+  const editorPath = !contestPath
+    ? `/problems/${encodeURIComponent(submission.problemId.problemCode)}`
+    : submission.contest?.label && submission.userId?._id === user?.id
+      ? `${contestPath}/problems/${submission.contest.label}`
+      : undefined;
   function loadSourceCode() {
     if (!user) return;
     const key = `mars-draft:${user.id}:${submission.problemId.problemCode}:${submission.languageKey}`;
     window.localStorage.setItem(key, submission.sourceCode);
     router.push(
-      `/problems/${encodeURIComponent(submission.problemId.problemCode)}?editor=1&language=${encodeURIComponent(submission.languageKey)}`,
+      `${editorPath}?editor=1&language=${encodeURIComponent(submission.languageKey)}`,
     );
   }
   return (
@@ -105,10 +119,10 @@ export default function SubmissionDetailPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <Link
-            href="/submissions"
+            href={contestPath ? `${contestPath}#submissions` : '/submissions'}
             className="text-sm font-medium text-[var(--mars-primary)] hover:underline"
           >
-            ← 提交紀錄
+            ← {submission.contest?.title ?? '提交紀錄'}
           </Link>
           <h1 className="mt-3">提交結果</h1>
           <p className="mt-1 font-mono text-sm text-[var(--mars-text-secondary)]">
@@ -121,7 +135,11 @@ export default function SubmissionDetailPage() {
           {labels[submission.status] ?? submission.status}
         </p>
       </div>
-      <dl className="mt-4 grid gap-4 rounded-lg border border-[var(--mars-border)] bg-white p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      <dl className="mt-4 grid gap-4 rounded-lg border border-[var(--mars-border)] bg-white p-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
+        <div>
+          <dt className="text-[var(--mars-text-secondary)]">使用者 ID</dt>
+          <dd>{submission.userId?.username ?? '—'}</dd>
+        </div>
         <div>
           <dt className="text-[var(--mars-text-secondary)]">語言</dt>
           <dd>
@@ -164,13 +182,15 @@ export default function SubmissionDetailPage() {
       <section className="mt-4 overflow-hidden rounded-lg border border-[var(--mars-border)] bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--mars-border)] px-4 py-3">
           <h2 className="text-lg">原始碼</h2>
-          <button
-            type="button"
-            onClick={loadSourceCode}
-            className="h-9 rounded-md border border-[var(--mars-border)] px-3 text-sm"
-          >
-            載入至題目編輯器
-          </button>
+          {editorPath && (
+            <button
+              type="button"
+              onClick={loadSourceCode}
+              className="h-9 rounded-md border border-[var(--mars-border)] px-3 text-sm"
+            >
+              載入至題目編輯器
+            </button>
+          )}
         </div>
         <pre className="m-4 max-h-[40rem] overflow-auto rounded-lg bg-[#172536] p-4 text-sm leading-6 text-white">
           <code>{submission.sourceCode}</code>

@@ -12,6 +12,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { getJudgeLimits } from '@marsoj/validation';
 import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
 import yauzl from 'yauzl';
@@ -107,6 +108,14 @@ export class TestcaseStorageService implements OnModuleInit {
         error instanceof Error ? error.message : 'Invalid testcase archive.',
       );
     }
+    const { maxFileSizeKiB } = getJudgeLimits();
+    const oversized = testcases.find(
+      (testcase) => testcase.output.byteLength > maxFileSizeKiB * 1024,
+    );
+    if (oversized)
+      throw new BadRequestException(
+        `測資 ${oversized.number} 的輸出超過評測上限 ${maxFileSizeKiB} KiB。`,
+      );
     const problem = await this.problems
       .findById(problemId)
       .select('_id problemCode')

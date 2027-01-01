@@ -34,7 +34,7 @@ export default async function ProblemDetailPage({
   if (!problem) notFound();
   const stats = await apiGet<Statistics>(
     `/problems/${encodeURIComponent(problem.problemCode)}/stats`,
-  );
+  ).catch(() => null);
 
   return (
     <main className="mx-auto min-w-0 max-w-[90rem] px-4 py-6 md:px-8">

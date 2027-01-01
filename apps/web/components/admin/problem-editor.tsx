@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { API_BASE, useSession } from '../auth/session-provider';
+import { API_BASE, authFetch, useSession } from '../auth/session-provider';
 import { MarkdownContent } from '../markdown-content';
 
 type TextField =
@@ -202,12 +202,11 @@ export function ProblemEditor({ problemId }: { problemId: string | null }) {
     setForm((current) => ({ ...current, [key]: value }));
   async function request(path: string, init: RequestInit = {}) {
     if (!accessToken) throw new Error('請先登入。');
-    const response = await fetch(`${API_BASE}${path}`, {
+    const response = await authFetch(`${API_BASE}${path}`, {
       ...init,
       credentials: 'include',
       cache: 'no-store',
       headers: {
-        authorization: `Bearer ${accessToken}`,
         ...(init.body instanceof FormData
           ? {}
           : { 'content-type': 'application/json' }),
@@ -216,9 +215,13 @@ export function ProblemEditor({ problemId }: { problemId: string | null }) {
     });
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as {
-        message?: string;
+        message?: string | string[];
       } | null;
-      throw new Error(body?.message ?? `API 請求失敗（${response.status}）。`);
+      throw new Error(
+        Array.isArray(body?.message)
+          ? body.message.join('；')
+          : (body?.message ?? `API 請求失敗（${response.status}）。`),
+      );
     }
     return response.json();
   }
@@ -234,8 +237,7 @@ export function ProblemEditor({ problemId }: { problemId: string | null }) {
     }
     if (!problemId) return;
     let active = true;
-    fetch(`${API_BASE}/admin/problems/${encodeURIComponent(problemId)}`, {
-      headers: { authorization: `Bearer ${accessToken}` },
+    authFetch(`${API_BASE}/admin/problems/${encodeURIComponent(problemId)}`, {
       cache: 'no-store',
     })
       .then(async (response) => {
@@ -265,18 +267,31 @@ export function ProblemEditor({ problemId }: { problemId: string | null }) {
       active = false;
     };
   }, [accessToken, user, loading, problemId, router]);
-  async function save() {
+  async function save(importFile?: File) {
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const data = {
+      let data: object = {
         ...form,
         tags: tagsText
           .split(',')
           .map((tag) => tag.trim())
           .filter(Boolean),
       };
+      if (importFile) {
+        if (importFile.size > 1024 * 1024)
+          throw new Error('JSON 檔案不得超過 1 MiB。');
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(await importFile.text());
+        } catch {
+          throw new Error('無法讀取 JSON，請確認檔案格式。');
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+          throw new Error('請上傳包含單一題目物件的 JSON 檔案。');
+        data = parsed;
+      }
       const record = (await request(
         problemId ? `/admin/problems/${problemId}` : '/admin/problems',
         { method: problemId ? 'PATCH' : 'POST', body: JSON.stringify(data) },
@@ -300,11 +315,7 @@ export function ProblemEditor({ problemId }: { problemId: string | null }) {
         method: 'POST',
         body,
       })) as { url: string };
-      const imageUrl = new URL(
-        uploaded.url,
-        new URL(API_BASE).origin,
-      ).toString();
-      update(field, `${form[field].trimEnd()}\n\n![圖片](${imageUrl})\n`);
+      update(field, `${form[field].trimEnd()}\n\n![圖片](${uploaded.url})\n`);
       setMessage('圖片已加入欄位，請儲存草稿。');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '圖片上傳失敗。');
@@ -377,6 +388,27 @@ export function ProblemEditor({ problemId }: { problemId: string | null }) {
           </button>
         </div>
       </header>
+      {!problemId && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+          <label className="cursor-pointer rounded-md border border-[var(--mars-border)] px-3 py-2 focus-within:outline focus-within:outline-2">
+            匯入 JSON 並建立草稿
+            <input
+              type="file"
+              accept=".json,application/json"
+              disabled={busy}
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void save(file);
+              }}
+            />
+          </label>
+          <a href="/problem-example.json" download className="underline">
+            下載 JSON 範例
+          </a>
+        </div>
+      )}
       {fetching ? (
         <p>正在載入題目…</p>
       ) : (

@@ -1,0 +1,15 @@
+{
+  "problemCode": "DOUBLE-01",
+  "title": "兩倍的整數",
+  "description": "給定一個整數 $n$，請輸出它的兩倍。",
+  "inputDescription": "一行包含一個整數 $n$。",
+  "outputDescription": "輸出一行，包含 $2n$。",
+  "constraints": "$$-10^9 \\le n \\le 10^9$$",
+  "samples": [{ "input": "7\n", "output": "14\n" }],
+  "difficulty": "easy",
+  "timeLimitMs": 1000,
+  "memoryLimitKiB": 65536,
+  "allowedLanguages": ["cpp", "python"],
+  "checkerType": "token",
+  "tags": ["入門"]
+}

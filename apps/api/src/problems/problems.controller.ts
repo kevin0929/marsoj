@@ -36,7 +36,7 @@ import type { Express } from 'express';
 import type {} from 'multer';
 import type { Response } from 'express';
 import { Types } from 'mongoose';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, IsObjectIdPipe } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AuditLog } from '../admin/audit-log.schema';
 import { AccessTokenGuard } from '../auth/access-token.guard';
@@ -214,18 +214,18 @@ export class AdminProblemsController {
   }
 
   @Get(':id/versions')
-  versions(@Param('id') id: string) {
+  versions(@Param('id', IsObjectIdPipe) id: string) {
     return this.problems.versionsFor(id);
   }
 
   @Get(':id')
-  getAdmin(@Param('id') id: string) {
+  getAdmin(@Param('id', IsObjectIdPipe) id: string) {
     return this.problems.getAdmin(id);
   }
 
   @Patch(':id')
   async update(
-    @Param('id') id: string,
+    @Param('id', IsObjectIdPipe) id: string,
     @Body() body: UpdateProblemDto,
     @CurrentUser() user: User & { _id: Types.ObjectId },
   ) {
@@ -240,7 +240,7 @@ export class AdminProblemsController {
 
   @Post(':id/publish')
   async publish(
-    @Param('id') id: string,
+    @Param('id', IsObjectIdPipe) id: string,
     @CurrentUser() user: User & { _id: Types.ObjectId },
   ) {
     const result = await this.problems.publish(id);
@@ -254,7 +254,7 @@ export class AdminProblemsController {
 
   @Patch(':id/status')
   async status(
-    @Param('id') id: string,
+    @Param('id', IsObjectIdPipe) id: string,
     @Body() body: StatusDto,
     @CurrentUser() user: User & { _id: Types.ObjectId },
   ) {
@@ -275,7 +275,7 @@ export class AdminProblemsController {
     }),
   )
   async uploadTestcases(
-    @Param('id') id: string,
+    @Param('id', IsObjectIdPipe) id: string,
     @CurrentUser() user: User & { _id: Types.ObjectId },
     @UploadedFile() file?: Express.Multer.File,
   ) {

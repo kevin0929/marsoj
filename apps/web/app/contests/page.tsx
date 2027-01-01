@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { API_BASE } from '../../components/auth/session-provider';
+import { contestStatusLabels } from '../../lib/contest-status';
 
 interface Contest {
   contestCode: string;
@@ -60,7 +61,9 @@ export default function ContestsPage() {
                     <td className="px-4 py-3">
                       {new Date(contest.endAt).toLocaleString('zh-TW')}
                     </td>
-                    <td className="px-4 py-3">{contest.status}</td>
+                    <td className="px-4 py-3">
+                      {contestStatusLabels[contest.status] ?? contest.status}
+                    </td>
                   </tr>
                 ))}
               </tbody>

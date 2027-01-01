@@ -1,10 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   API_BASE,
+  authFetch,
   useSession,
 } from '../../../components/auth/session-provider';
 
@@ -15,6 +17,7 @@ interface Submission {
   status: string;
   languageKey: string;
   submittedAt: string;
+  contestId?: { contestCode: string; title: string } | null;
 }
 
 interface SubmissionPage {
@@ -53,29 +56,36 @@ export default function AdminSubmissionsPage() {
   const query = useQuery({
     queryKey: ['admin-submissions', accessToken, page, status, problemCode],
     enabled: Boolean(accessToken && user?.role === 'admin'),
-    refetchInterval: 3000,
+    refetchInterval: (result) =>
+      result.state.data?.items.some(
+        (item) => item.status === 'pending' || item.status === 'judging',
+      )
+        ? 3000
+        : 15_000,
     queryFn: async () => {
       const search = new URLSearchParams({
         page: String(page),
         pageSize: '20',
+        scope: 'all',
       });
       if (status) search.set('status', status);
       if (problemCode) search.set('problemCode', problemCode);
-      const response = await fetch(`${API_BASE}/admin/submissions?${search}`, {
-        headers: { authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
-      });
+      const response = await authFetch(
+        `${API_BASE}/admin/submissions?${search}`,
+        {
+          cache: 'no-store',
+        },
+      );
       if (!response.ok) throw new Error('無法載入提交紀錄。');
       return (await response.json()) as SubmissionPage;
     },
   });
   const rejudge = useMutation({
     mutationFn: async (id: string) => {
-      const response = await fetch(
+      const response = await authFetch(
         `${API_BASE}/admin/submissions/${id}/rejudge`,
         {
           method: 'POST',
-          headers: { authorization: `Bearer ${accessToken}` },
         },
       );
       if (!response.ok) throw new Error('無法重新評測，請稍後再試。');
@@ -146,12 +156,13 @@ export default function AdminSubmissionsPage() {
       {query.data &&
         (query.data.items.length ? (
           <div className="overflow-x-auto rounded-lg border border-[var(--mars-border)] bg-white">
-            <table className="w-full min-w-[52rem] text-left text-sm">
+            <table className="w-full min-w-[60rem] text-left text-sm">
               <thead className="bg-[var(--mars-surface)]">
                 <tr>
                   <th className="px-4 py-2.5">提交時間</th>
                   <th className="px-4 py-2.5">使用者</th>
                   <th className="px-4 py-2.5">題目</th>
+                  <th className="px-4 py-2.5">競賽</th>
                   <th className="px-4 py-2.5">語言</th>
                   <th className="px-4 py-2.5">結果</th>
                   <th className="px-4 py-2.5">操作</th>
@@ -172,6 +183,18 @@ export default function AdminSubmissionsPage() {
                     <td className="px-4 py-2.5">
                       {item.problemId?.problemCode ?? '—'}{' '}
                       {item.problemId?.title ?? ''}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {item.contestId ? (
+                        <Link
+                          href={`/contests/${encodeURIComponent(item.contestId.contestCode)}`}
+                          className="text-[var(--mars-primary)] hover:underline"
+                        >
+                          {item.contestId.title}
+                        </Link>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="px-4 py-2.5">{item.languageKey}</td>
                     <td className="px-4 py-2.5">
