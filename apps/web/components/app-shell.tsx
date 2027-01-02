@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { LoginForm } from './auth/login-form';
 import { useSession } from './auth/session-provider';
 
 const navigation = [
@@ -47,24 +48,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           M<span>.</span>
         </Link>
         <nav className="mars-nav">
-          {navigation.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-label={item.label}
-              aria-current={
-                pathname === item.href ||
-                (item.href !== '/' && pathname.startsWith(`${item.href}/`))
-                  ? 'page'
-                  : undefined
-              }
-              title={item.label}
-              className="mars-nav-link"
-            >
-              <NavIcon name={item.icon} />
-              <span className="mars-nav-label">{item.label}</span>
-            </Link>
-          ))}
+          {user &&
+            navigation.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-label={item.label}
+                aria-current={
+                  pathname === item.href ||
+                  (item.href !== '/' && pathname.startsWith(`${item.href}/`))
+                    ? 'page'
+                    : undefined
+                }
+                title={item.label}
+                className="mars-nav-link"
+              >
+                <NavIcon name={item.icon} />
+                <span className="mars-nav-label">{item.label}</span>
+              </Link>
+            ))}
           {user?.role === 'admin' && (
             <Link
               href="/admin"
@@ -98,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span>{currentLabel}</span>
           </div>
           <div className="mars-account">
-            {loading ? null : user ? (
+            {user && (
               <>
                 <span className="mars-account-name">{user.displayName}</span>
                 <button
@@ -110,16 +112,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   登出
                 </button>
               </>
-            ) : (
-              pathname !== '/login' && (
-                <Link className="mars-account-action" href="/login">
-                  登入
-                </Link>
-              )
             )}
           </div>
         </header>
-        <div className="mars-page-content">{children}</div>
+        <div className="mars-page-content">
+          {user || pathname === '/login' ? (
+            children
+          ) : loading ? (
+            <p role="status" className="px-4 py-12 text-center text-sm">
+              正在確認登入狀態…
+            </p>
+          ) : (
+            <LoginForm />
+          )}
+        </div>
       </div>
     </div>
   );

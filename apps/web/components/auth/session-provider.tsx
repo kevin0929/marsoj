@@ -27,7 +27,7 @@ interface AuthContextValue {
   accessToken: string | null;
   user: AuthUser | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
 
@@ -70,7 +70,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (response.status === 429)
       throw new Error('登入次數過多，請一分鐘後再試。');
     if (!response.ok) throw new Error('目前無法登入，請稍後再試。');
-    setSession((await response.json()) as AuthSession);
+    const next = (await response.json()) as AuthSession;
+    setSession(next);
+    return next.user;
   }, []);
 
   const logout = useCallback(async () => {

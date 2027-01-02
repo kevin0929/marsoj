@@ -1,10 +1,7 @@
 import Link from 'next/link';
-import { apiGet } from '../lib/api';
+import { RecentProblems } from '../components/problems/recent-problems';
 
-export default async function HomePage() {
-  const problems = await apiGet<{
-    items: Array<{ problemCode: string; title: string; difficulty: string }>;
-  }>('/problems?page=1&pageSize=3').catch(() => null);
+export default function HomePage() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 md:px-8">
       <h1 className="mb-6">Mars Online Judge</h1>
@@ -34,28 +31,7 @@ export default async function HomePage() {
           </span>
         </Link>
       </section>
-      {problems?.items.length ? (
-        <section className="mt-7" aria-label="最近題目">
-          <h2 className="mb-3 text-lg">最近題目</h2>
-          <div className="overflow-hidden rounded-lg border border-[var(--mars-border)] bg-white">
-            {problems.items.map((problem) => (
-              <Link
-                key={problem.problemCode}
-                href={`/problems/${encodeURIComponent(problem.problemCode)}`}
-                className="flex items-center gap-4 border-b border-[var(--mars-border)] px-4 py-3 text-sm last:border-0 hover:bg-[var(--mars-surface)]"
-              >
-                <span className="w-20 font-mono text-[var(--mars-text-secondary)]">
-                  {problem.problemCode}
-                </span>
-                <span className="flex-1 font-medium">{problem.title}</span>
-                <span className="capitalize text-[var(--mars-text-secondary)]">
-                  {problem.difficulty}
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <RecentProblems />
     </main>
   );
 }

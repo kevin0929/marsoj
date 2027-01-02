@@ -112,6 +112,8 @@ class UpdateContestDto extends PartialType(
 
 @ApiTags('contests')
 @Controller('contests')
+@UseGuards(AccessTokenGuard)
+@ApiBearerAuth()
 export class ContestsController {
   constructor(private readonly contests: ContestsService) {}
 
@@ -131,8 +133,6 @@ export class ContestsController {
   }
 
   @Get(':id/problems')
-  @ApiBearerAuth()
-  @UseGuards(AccessTokenGuard)
   problems(
     @Param('id') id: string,
     @CurrentUser() user: User & { _id: Types.ObjectId },
@@ -141,8 +141,6 @@ export class ContestsController {
   }
 
   @Get(':id/participation')
-  @ApiBearerAuth()
-  @UseGuards(AccessTokenGuard)
   participation(
     @Param('id') id: string,
     @CurrentUser() user: User & { _id: Types.ObjectId },
@@ -151,8 +149,6 @@ export class ContestsController {
   }
 
   @Post(':id/join')
-  @ApiBearerAuth()
-  @UseGuards(AccessTokenGuard)
   join(
     @Param('id') id: string,
     @CurrentUser() user: User & { _id: Types.ObjectId },

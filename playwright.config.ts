@@ -20,7 +20,6 @@ export default defineConfig({
       url: baseURL,
       timeout: 60_000,
       env: {
-        API_BASE_URL: 'http://127.0.0.1:3102/api/v1',
         NEXT_PUBLIC_API_BASE_URL: 'http://127.0.0.1:3102/api/v1',
         NEXT_DIST_DIR: '.next-e2e',
       },

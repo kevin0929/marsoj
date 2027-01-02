@@ -167,6 +167,8 @@ class ListQueryDto {
 
 @ApiTags('problems')
 @Controller('problems')
+@UseGuards(AccessTokenGuard)
+@ApiBearerAuth()
 export class ProblemsController {
   constructor(private readonly problems: ProblemsService) {}
 
@@ -297,6 +299,8 @@ export class AdminProblemsController {
 
 @ApiTags('assets')
 @Controller('assets')
+@UseGuards(AccessTokenGuard)
+@ApiBearerAuth()
 export class AssetsController {
   constructor(private readonly assets: AssetStorageService) {}
 
@@ -308,7 +312,7 @@ export class AssetsController {
     const image = await this.assets.get(id);
     response.setHeader('Content-Type', image.contentType);
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    response.setHeader('Cache-Control', 'private, no-store');
     return new StreamableFile(image.body);
   }
 }

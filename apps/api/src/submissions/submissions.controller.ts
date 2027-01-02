@@ -203,6 +203,8 @@ export class CodeRunsController {
 
 @ApiTags('problem-statistics')
 @Controller('problems')
+@UseGuards(AccessTokenGuard)
+@ApiBearerAuth()
 export class ProblemStatisticsController {
   constructor(private readonly submissions: SubmissionsService) {}
 

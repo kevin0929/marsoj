@@ -44,7 +44,7 @@ export default function ContestPage() {
     queryKey: ['contest', id],
     refetchInterval: 15000,
     queryFn: async () => {
-      const response = await fetch(
+      const response = await authFetch(
         `${API_BASE}/contests/${encodeURIComponent(id)}`,
         { cache: 'no-store' },
       );
@@ -57,7 +57,7 @@ export default function ContestPage() {
     enabled: contest.data?.status !== 'upcoming' && Boolean(contest.data),
     refetchInterval: 15000,
     queryFn: async () => {
-      const response = await fetch(
+      const response = await authFetch(
         `${API_BASE}/contests/${encodeURIComponent(id)}/standings`,
         { cache: 'no-store' },
       );

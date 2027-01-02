@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { API_BASE } from '../../components/auth/session-provider';
+import { API_BASE, authFetch } from '../../components/auth/session-provider';
 import { contestStatusLabels } from '../../lib/contest-status';
 
 interface Contest {
@@ -17,7 +17,7 @@ export default function ContestsPage() {
   const query = useQuery({
     queryKey: ['contests'],
     queryFn: async () => {
-      const response = await fetch(`${API_BASE}/contests`, {
+      const response = await authFetch(`${API_BASE}/contests`, {
         cache: 'no-store',
       });
       if (!response.ok) throw new Error('無法載入競賽。');

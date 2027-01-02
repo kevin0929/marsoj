@@ -72,6 +72,14 @@ export function refreshSession(): Promise<AuthSession | null> {
   return pendingRefresh;
 }
 
+/** Reads JSON as the signed-in user. Returns null only for 404. */
+export async function authGet<T>(path: string): Promise<T | null> {
+  const response = await authFetch(`${API_BASE}${path}`, { cache: 'no-store' });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`API responded with ${response.status}.`);
+  return (await response.json()) as T;
+}
+
 /** Sends a request as the signed-in user and renews an expired access token. */
 export async function authFetch(
   url: string,

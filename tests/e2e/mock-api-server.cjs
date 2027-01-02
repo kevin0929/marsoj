@@ -1,3 +1,4 @@
+const { Buffer } = require('node:buffer');
 const http = require('node:http');
 const { URL } = require('node:url');
 const process = require('node:process');
@@ -188,6 +189,19 @@ const server = http.createServer((request, response) => {
   }
   if (request.url === '/api/v1/health') {
     response.end(JSON.stringify({ status: 'ok' }));
+    return;
+  }
+  if (
+    /^\/api\/v1\/(problems|contests|assets)\b/.test(request.url ?? '') &&
+    !request.headers.authorization
+  ) {
+    response.statusCode = 401;
+    response.end(JSON.stringify({ statusCode: 401 }));
+    return;
+  }
+  if (request.url === '/api/v1/assets/legacy') {
+    response.setHeader('content-type', 'image/gif');
+    response.end(Buffer.from('R0lGODlhAQABAAAAACwAAAAAAQABAAA=', 'base64'));
     return;
   }
   const demoContest = {

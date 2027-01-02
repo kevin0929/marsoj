@@ -1,7 +1,47 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 
+async function fillLogin(page: Page) {
+  await page.getByLabel('帳號').fill('admin');
+  await page.getByLabel('密碼').fill('example-password');
+  await page.getByRole('button', { name: '登入' }).click();
+}
+
+async function signIn(page: Page) {
+  await page.goto('/login');
+  await fillLogin(page);
+  await page.waitForURL('**/admin/problems');
+}
+
+test('shows visitors only the sign-in page', async ({ page }) => {
+  for (const path of [
+    '/',
+    '/problems',
+    '/problems/A101',
+    '/contests',
+    '/contests/DEMO-2026',
+    '/submissions',
+    '/admin/problems',
+  ]) {
+    const response = await page.goto(path);
+    expect(await response?.text(), path).not.toMatch(/兩數相加|演算法練習賽/);
+    await expect(page.getByRole('heading', { name: '登入' })).toBeVisible();
+    await expect(page.getByRole('heading')).toHaveCount(1);
+    await expect(page.getByText(/兩數相加|演算法練習賽/)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '題目' })).toHaveCount(0);
+  }
+  await page.goto('/problems/A101');
+  await fillLogin(page);
+  // Signing in opens the page that was asked for.
+  await expect(page.getByRole('heading', { name: '兩數相加' })).toBeVisible();
+  await expect(page).toHaveURL(/\/problems\/A101$/);
+  await page.getByRole('button', { name: '登出' }).click();
+  await expect(page.getByRole('heading', { name: '登入' })).toBeVisible();
+  await expect(page.getByText('兩數相加')).toHaveCount(0);
+});
+
 test('renders the home page with the Foundation theme', async ({ page }) => {
+  await signIn(page);
   await page.goto('/');
   await expect(page).toHaveTitle('Mars Online Judge');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hant-TW');
@@ -20,6 +60,7 @@ test('renders the home page with the Foundation theme', async ({ page }) => {
 });
 
 test('fits the heading on a mobile viewport', async ({ page }) => {
+  await signIn(page);
   await page.setViewportSize({ width: 375, height: 720 });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS(
@@ -32,6 +73,7 @@ test('fits the heading on a mobile viewport', async ({ page }) => {
 });
 
 test('shows published mock problems', async ({ page }) => {
+  await signIn(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '最近題目' })).toBeVisible();
   await page.goto('/problems');
@@ -42,12 +84,7 @@ test('shows published mock problems', async ({ page }) => {
 });
 
 test('marks previously accepted problems in the list', async ({ page }) => {
-  await page.goto('/problems');
-  await expect(page.getByRole('img', { name: '已解出' })).toHaveCount(0);
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
+  await signIn(page);
   await page.goto('/problems');
   await expect(
     page.getByRole('link', { name: /A101.*兩數相加/ }).getByRole('img', {
@@ -75,6 +112,7 @@ test('marks previously accepted problems in the list', async ({ page }) => {
 });
 
 test('shows the mock contest and its standings', async ({ page }) => {
+  await signIn(page);
   await page.goto('/contests');
   await page.getByRole('link', { name: '演算法練習賽' }).click();
   await expect(
@@ -98,10 +136,6 @@ test('shows the mock contest and its standings', async ({ page }) => {
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
   await page.goto('/contests/DEMO-2026');
   await expect(page.getByText('進行中')).toBeVisible();
   await expect(page.getByText('禁止共用程式碼。')).toBeVisible();
@@ -145,10 +179,7 @@ test('keeps contest submissions inside the contest', async ({ page }) => {
       },
     }),
   );
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
+  await signIn(page);
   await page.goto('/submissions');
   await expect(page.getByText('0 筆')).toBeVisible();
   await page.goto('/contests/DEMO-2026');
@@ -168,10 +199,7 @@ test('keeps contest submissions inside the contest', async ({ page }) => {
 });
 
 test('shows the admin overview after login', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
+  await signIn(page);
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: '管理後台' })).toBeVisible();
   await expect(page.getByText('Redis 佇列')).toBeVisible();
@@ -183,10 +211,7 @@ test('shows the admin overview after login', async ({ page }) => {
 });
 
 test('admin can review and rejudge a mock submission', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
+  await signIn(page);
   await page.goto('/admin/submissions');
   await expect(page.getByRole('heading', { name: '評測管理' })).toBeVisible();
   await expect(page.getByText('3 筆')).toBeVisible();
@@ -198,10 +223,7 @@ test('admin can review and rejudge a mock submission', async ({ page }) => {
 test('shows mock submissions and languages without mobile overflow', async ({
   page,
 }) => {
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
+  await signIn(page);
   await page.setViewportSize({ width: 375, height: 720 });
   for (const path of [
     '/',
@@ -255,11 +277,7 @@ test('paginates submissions by 15 and lets an admin open the source code', async
       },
     });
   });
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
-  await page.waitForURL('**/admin/problems');
+  await signIn(page);
   await page.goto('/submissions');
   await expect(page.getByRole('columnheader')).toHaveText([
     '提交 ID',
@@ -285,11 +303,7 @@ test('paginates submissions by 15 and lets an admin open the source code', async
 test('renews an expired token without losing unsaved edits', async ({
   page,
 }) => {
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
-  await page.waitForURL('**/admin/problems');
+  await signIn(page);
   await page.goto('/admin/problems/new');
   const title = page.getByLabel('Title');
   await title.fill('尚未儲存的題目');
@@ -338,11 +352,7 @@ test('renews an expired token without losing unsaved edits', async ({
 test('admin creates, publishes, edits and cancels a contest', async ({
   page,
 }) => {
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
-  await page.waitForURL('**/admin/problems');
+  await signIn(page);
   await page.goto('/admin/contests');
   await page.getByRole('link', { name: '新增競賽' }).click();
   await page.getByLabel('競賽編號').fill('spring-27');
@@ -399,16 +409,17 @@ test('admin creates, publishes, edits and cancels a contest', async ({
 test('renders formula markdown without activating raw HTML or unsafe links', async ({
   page,
 }) => {
+  await signIn(page);
+  const image = page.waitForRequest('**/api/v1/assets/legacy');
   await page.goto('/problems/MATH-1');
   await expect(page.getByRole('heading', { name: '公式測試' })).toBeVisible();
   await expect(page.locator('.katex')).toBeVisible();
   await expect(page.locator('.markdown-content script')).toHaveCount(0);
   // An address saved by an older version follows the site to its current host.
   await expect(page.locator('.markdown-content img')).toHaveCount(1);
-  await expect(page.getByAltText('舊圖片')).toHaveAttribute(
-    'src',
-    /^http:\/\/127\.0\.0\.1:3102\/api\/v1\/assets\/legacy$/,
-  );
+  await expect(page.getByAltText('舊圖片')).toHaveAttribute('src', /^data:/);
+  expect(new URL((await image).url()).port).toBe('3102');
+  expect((await image).headers()['authorization']).toBeTruthy();
   await expect(page.getByRole('link', { name: '危險連結' })).toHaveCount(0);
   await expect(page.locator('pre code').first()).toHaveText('7 8');
 });
@@ -425,10 +436,7 @@ test('opens a mock problem in the field editor and creates a draft', async ({
       }),
     }),
   );
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
+  await signIn(page);
   await expect(page).toHaveURL(/\/admin\/problems$/);
   await expect(
     page.getByRole('link', { name: /A101.*兩數相加/ }),
@@ -483,11 +491,7 @@ test('opens a mock problem in the field editor and creates a draft', async ({
 });
 
 test('imports a JSON file to create a problem draft', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('帳號').fill('admin');
-  await page.getByLabel('密碼').fill('example-password');
-  await page.getByRole('button', { name: '登入' }).click();
-  await page.waitForURL('**/admin/problems');
+  await signIn(page);
   await page.getByRole('link', { name: '新增題目' }).click();
   const input = page.getByLabel('匯入 JSON 並建立草稿');
   await input.setInputFiles({
