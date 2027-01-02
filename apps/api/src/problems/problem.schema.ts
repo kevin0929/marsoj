@@ -51,6 +51,9 @@ export class Problem {
   })
   declare problemCode: string;
 
+  @Prop({ type: Number, min: 0, default: 0 })
+  declare curriculumPriority: number;
+
   @Prop({ type: String, required: true, trim: true, maxlength: 160 })
   declare title: string;
 
@@ -116,6 +119,7 @@ export class Problem {
 export const ProblemSchema = SchemaFactory.createForClass(Problem);
 ProblemSchema.index({ status: 1, problemCode: 1 });
 ProblemSchema.index({ status: 1, title: 'text' });
+ProblemSchema.index({ status: 1, curriculumPriority: -1, problemCode: 1 });
 ProblemSchema.index({ status: 1, tags: 1, difficulty: 1 });
 
 @Schema({

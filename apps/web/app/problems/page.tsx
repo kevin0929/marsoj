@@ -59,6 +59,34 @@ export default async function ProblemsPage({
           共 {result?.total ?? 0} 題
         </span>
       </div>
+      <nav
+        aria-label="APCS 練習級別"
+        className="mb-4 flex flex-wrap items-center gap-2 text-sm"
+      >
+        <span className="mr-1 font-medium">APCS 建議練習順序</span>
+        {['全部', '初級', '中級', '中高級', '高級'].map((level) => {
+          const tag = level === '全部' ? '' : level;
+          const active = (params.tag ?? '') === tag;
+          const next = new URLSearchParams(query);
+          next.delete('page');
+          if (tag) next.set('tag', tag);
+          else next.delete('tag');
+          return (
+            <Link
+              key={level}
+              href={`/problems?${next.toString()}`}
+              aria-current={active ? 'page' : undefined}
+              className={`rounded-lg border px-3 py-1.5 ${
+                active
+                  ? 'border-[var(--mars-primary)] bg-[var(--mars-primary)] text-white'
+                  : 'border-[var(--mars-border)] bg-white hover:bg-[var(--mars-surface)]'
+              }`}
+            >
+              {level}
+            </Link>
+          );
+        })}
+      </nav>
       <form
         action="/problems"
         className="mb-5 grid gap-3 rounded-xl border border-[var(--mars-border)] bg-white p-4 md:grid-cols-[minmax(12rem,1fr)_minmax(9rem,14rem)_minmax(9rem,12rem)_auto] md:items-end"

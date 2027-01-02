@@ -70,6 +70,11 @@ class SampleDto {
 }
 
 class ProblemDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
+  declare curriculumPriority?: number;
   @IsString()
   @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/)
   declare problemCode: string;

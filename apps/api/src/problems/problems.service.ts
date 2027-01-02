@@ -18,6 +18,7 @@ import {
 
 export interface ProblemInput {
   problemCode: string;
+  curriculumPriority?: number;
   title: string;
   description: string;
   inputDescription: string;
@@ -34,9 +35,9 @@ export interface ProblemInput {
 }
 
 const summaryFields =
-  'problemCode title tags difficulty timeLimitMs memoryLimitKiB status updatedAt';
+  'problemCode curriculumPriority title tags difficulty timeLimitMs memoryLimitKiB status updatedAt';
 const publicFields =
-  'problemCode title description inputDescription outputDescription constraints samples notes tags difficulty timeLimitMs memoryLimitKiB allowedLanguages checkerType status currentVersionId createdAt updatedAt';
+  'problemCode curriculumPriority title description inputDescription outputDescription constraints samples notes tags difficulty timeLimitMs memoryLimitKiB allowedLanguages checkerType status currentVersionId createdAt updatedAt';
 
 @Injectable()
 export class ProblemsService {
@@ -71,7 +72,7 @@ export class ProblemsService {
       this.problems
         .find(filter)
         .select(summaryFields)
-        .sort({ problemCode: 1 })
+        .sort({ curriculumPriority: -1, problemCode: 1 })
         .skip((query.page - 1) * query.pageSize)
         .limit(query.pageSize)
         .lean(),
@@ -138,6 +139,7 @@ export class ProblemsService {
     if (existing.status === ProblemStatus.Published) {
       const base = existing.draftContent ?? {
         problemCode: existing.problemCode,
+        curriculumPriority: existing.curriculumPriority,
         title: existing.title,
         description: existing.description,
         inputDescription: existing.inputDescription,
@@ -275,6 +277,7 @@ export class ProblemsService {
 
   private normalize(input: ProblemInput) {
     return {
+      curriculumPriority: input.curriculumPriority ?? 0,
       problemCode: input.problemCode.trim().toUpperCase(),
       title: input.title.trim(),
       description: input.description,
@@ -307,6 +310,7 @@ export class ProblemsService {
     if (input.constraints !== undefined)
       output.constraints = input.constraints ?? '';
     for (const key of [
+      'curriculumPriority',
       'description',
       'inputDescription',
       'outputDescription',
